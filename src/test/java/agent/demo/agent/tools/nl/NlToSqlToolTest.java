@@ -3,6 +3,8 @@ package agent.demo.agent.tools.nl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -25,6 +27,11 @@ class NlToSqlToolTest {
         assertTrue(response.success());
         assertNotNull(response.generatedSql());
         assertEquals("age > 30", response.whereCondition());
+
+        // 验证JSON格式
+        assertNotNull(response.whereAstJson());
+        Map<String, Object> expression = (Map<String, Object>) response.whereAstJson().get("expression");
+        assertEquals("GT", expression.get("type"));
     }
 
     @Test
@@ -35,6 +42,11 @@ class NlToSqlToolTest {
         assertTrue(response.success());
         assertNotNull(response.generatedSql());
         assertEquals("city = '上海'", response.whereCondition());
+
+        // 验证JSON格式
+        assertNotNull(response.whereAstJson());
+        Map<String, Object> expression = (Map<String, Object>) response.whereAstJson().get("expression");
+        assertEquals("EQ", expression.get("type"));
     }
 
     @Test
@@ -45,6 +57,11 @@ class NlToSqlToolTest {
         assertTrue(response.success());
         assertNotNull(response.generatedSql());
         assertEquals("status != '无效'", response.whereCondition());
+
+        // 验证JSON格式
+        assertNotNull(response.whereAstJson());
+        Map<String, Object> expression = (Map<String, Object>) response.whereAstJson().get("expression");
+        assertEquals("NEQ", expression.get("type"));
     }
 
     @Test
@@ -54,6 +71,11 @@ class NlToSqlToolTest {
 
         assertTrue(response.success());
         assertEquals("age > 30 AND city = '上海'", response.whereCondition());
+
+        // 验证JSON格式
+        assertNotNull(response.whereAstJson());
+        Map<String, Object> expression = (Map<String, Object>) response.whereAstJson().get("expression");
+        assertEquals("And", expression.get("type"));
     }
 
     @Test
@@ -81,6 +103,11 @@ class NlToSqlToolTest {
 
         assertTrue(response.success());
         assertEquals("age > 30 OR city = '上海'", response.whereCondition());
+
+        // 验证JSON格式
+        assertNotNull(response.whereAstJson());
+        Map<String, Object> expression = (Map<String, Object>) response.whereAstJson().get("expression");
+        assertEquals("Or", expression.get("type"));
     }
 
     @Test
@@ -99,6 +126,11 @@ class NlToSqlToolTest {
 
         assertTrue(response.success());
         assertEquals("age < 30", response.whereCondition());
+
+        // 验证JSON格式
+        assertNotNull(response.whereAstJson());
+        Map<String, Object> expression = (Map<String, Object>) response.whereAstJson().get("expression");
+        assertEquals("LT", expression.get("type"));
     }
 
     @Test
@@ -108,6 +140,11 @@ class NlToSqlToolTest {
 
         assertTrue(response.success());
         assertEquals("age >= 30", response.whereCondition());
+
+        // 验证JSON格式
+        assertNotNull(response.whereAstJson());
+        Map<String, Object> expression = (Map<String, Object>) response.whereAstJson().get("expression");
+        assertEquals("GTE", expression.get("type"));
     }
 
     @Test
@@ -117,6 +154,11 @@ class NlToSqlToolTest {
 
         assertTrue(response.success());
         assertEquals("age <= 30", response.whereCondition());
+
+        // 验证JSON格式
+        assertNotNull(response.whereAstJson());
+        Map<String, Object> expression = (Map<String, Object>) response.whereAstJson().get("expression");
+        assertEquals("LTE", expression.get("type"));
     }
 
     @Test
@@ -194,6 +236,11 @@ class NlToSqlToolTest {
 
         assertTrue(response.success());
         assertEquals("age > 30 AND city = '上海' OR occupation = '工程师'", response.whereCondition());
+
+        // 验证JSON格式
+        assertNotNull(response.whereAstJson());
+        Map<String, Object> expression = (Map<String, Object>) response.whereAstJson().get("expression");
+        assertEquals("Or", expression.get("type"));
     }
 
     @Test
@@ -213,5 +260,49 @@ class NlToSqlToolTest {
         assertTrue(response.success());
         assertNotNull(response.whereAst());
         assertEquals("age > 30 AND city = '上海'", response.whereAst());
+
+        // 验证JSON格式
+        assertNotNull(response.whereAstJson());
+        Map<String, Object> expression = (Map<String, Object>) response.whereAstJson().get("expression");
+        assertEquals("And", expression.get("type"));
+
+        Map<String, Object> left = (Map<String, Object>) expression.get("left");
+        assertEquals("GT", left.get("type"));
+
+        Map<String, Object> right = (Map<String, Object>) expression.get("right");
+        assertEquals("EQ", right.get("type"));
+    }
+
+    @Test
+    void testJsonNodeStructure() {
+        // 测试JSON节点结构的一致性
+        NlToSqlTool.Request request = new NlToSqlTool.Request("年龄大于18且状态是活跃");
+        NlToSqlTool.Response response = nlToSqlTool.apply(request);
+
+        assertTrue(response.success());
+        assertNotNull(response.whereAstJson());
+
+        Map<String, Object> expression = (Map<String, Object>) response.whereAstJson().get("expression");
+
+        // 验证根节点
+        assertNotNull(expression.get("type"));
+        assertNotNull(expression.get("left"));
+        assertNotNull(expression.get("right"));
+
+        // 验证左子节点（GT）
+        Map<String, Object> gtNode = (Map<String, Object>) expression.get("left");
+        assertEquals("GT", gtNode.get("type"));
+        assertNotNull(gtNode.get("left"));
+        assertNotNull(gtNode.get("right"));
+
+        // 验证Column节点
+        Map<String, Object> columnNode = (Map<String, Object>) gtNode.get("left");
+        assertEquals("Column", columnNode.get("type"));
+        assertEquals("age", columnNode.get("value"));
+
+        // 验证Literal节点
+        Map<String, Object> literalNode = (Map<String, Object>) gtNode.get("right");
+        assertEquals("Literal", literalNode.get("type"));
+        assertEquals(18L, literalNode.get("value"));
     }
 }

@@ -10,7 +10,7 @@ description: 当用户需要解析SQL语句并查看其抽象语法树(AST)时�
 本技能提供SQL语句的抽象语法树(AST)解析功能，可以：
 1. **解析SQL语句** - 将SQL转换为AST结构
 2. **提取WHERE条件** - 只输出WHERE条件部分
-3. **遍历表达式** - 以可读格式打印表达式结构
+3. **输出JSON格式逻辑树** - 将AST转换为结构化的JSON格式，便于程序处理
 4. **支持MySQL方言** - 兼容MySQL特有语法
 
 ## 重要说明：使用SQL解析工具
@@ -61,9 +61,9 @@ sql_ast_parser(sql="SELECT * FROM users WHERE age > 30 AND city = '上海'")
 {原始SQL语句}
 ```
 
-## 🌳 WHERE条件AST
-```
-{WHERE条件的AST结构}
+## 🌳 WHERE条件JSON逻辑树
+```json
+{WHERE条件的JSON格式逻辑树}
 ```
 
 ## 📊 表达式分析
@@ -73,7 +73,7 @@ sql_ast_parser(sql="SELECT * FROM users WHERE age > 30 AND city = '上海'")
 - **值**: {比较的值}
 
 ## 💡 解析说明
-{对AST结构的解释说明}
+{对JSON逻辑树结构的解释说明}
 ```
 
 ## 使用示例
@@ -83,7 +83,14 @@ sql_ast_parser(sql="SELECT * FROM users WHERE age > 30 AND city = '上海'")
 ```
 用户：解析这条SQL：SELECT * FROM users WHERE age > 30
 步骤：sql_ast_parser(sql="SELECT * FROM users WHERE age > 30")
-→ 输出：age > 30
+→ 输出JSON逻辑树：
+{
+  "expression": {
+    "type": "GT",
+    "left": {"type": "Column", "value": "age"},
+    "right": {"type": "Literal", "value": 30}
+  }
+}
 → 生成解析报告
 ```
 
@@ -92,7 +99,22 @@ sql_ast_parser(sql="SELECT * FROM users WHERE age > 30 AND city = '上海'")
 ```
 用户：分析这个SQL的WHERE条件：SELECT * FROM users WHERE age > 30 AND city = '上海'
 步骤：sql_ast_parser(sql="SELECT * FROM users WHERE age > 30 AND city = '上海'")
-→ 输出：(age > 30 AND city = '上海')
+→ 输出JSON逻辑树：
+{
+  "expression": {
+    "type": "And",
+    "left": {
+      "type": "GT",
+      "left": {"type": "Column", "value": "age"},
+      "right": {"type": "Literal", "value": 30}
+    },
+    "right": {
+      "type": "EQ",
+      "left": {"type": "Column", "value": "city"},
+      "right": {"type": "Literal", "value": "上海"}
+    }
+  }
+}
 → 生成解析报告
 ```
 
@@ -101,7 +123,30 @@ sql_ast_parser(sql="SELECT * FROM users WHERE age > 30 AND city = '上海'")
 ```
 用户：帮我看看这个查询的结构：SELECT * FROM users WHERE (age > 30 AND city = '上海') OR status = 'active'
 步骤：sql_ast_parser(sql="SELECT * FROM users WHERE (age > 30 AND city = '上海') OR status = 'active'")
-→ 输出：((age > 30 AND city = '上海') OR status = 'active')
+→ 输出JSON逻辑树：
+{
+  "expression": {
+    "type": "Or",
+    "left": {
+      "type": "And",
+      "left": {
+        "type": "GT",
+        "left": {"type": "Column", "value": "age"},
+        "right": {"type": "Literal", "value": 30}
+      },
+      "right": {
+        "type": "EQ",
+        "left": {"type": "Column", "value": "city"},
+        "right": {"type": "Literal", "value": "上海"}
+      }
+    },
+    "right": {
+      "type": "EQ",
+      "left": {"type": "Column", "value": "status"},
+      "right": {"type": "Literal", "value": "active"}
+    }
+  }
+}
 → 生成解析报告
 ```
 
@@ -145,21 +190,36 @@ sql_ast_parser(sql="SELECT * FROM users WHERE age > 30 AND city = '上海'")
 ## 支持的SQL特性
 
 ### 比较运算符
-- `>` 大于
-- `>=` 大于等于
-- `<` 小于
-- `<=` 小于等于
-- `=` 等于
-- `!=` 不等于
+- `>` 大于 → GT
+- `>=` 大于等于 → GTE
+- `<` 小于 → LT
+- `<=` 小于等于 → LTE
+- `=` 等于 → EQ
+- `!=` 不等于 → NEQ
 
 ### 逻辑运算符
-- `AND` 逻辑与
-- `OR` 逻辑或
+- `AND` 逻辑与 → And
+- `OR` 逻辑或 → Or
 
 ### 数据类型
-- 整数：`age > 30`
-- 字符串：`city = '上海'`
-- 浮点数：`price > 99.99`
+- 整数：`age > 30` → `{"type": "Literal", "value": 30}`
+- 字符串：`city = '上海'` → `{"type": "Literal", "value": "上海"}`
+- 浮点数：`price > 99.99` → `{"type": "Literal", "value": 99.99}`
+
+### JSON节点结构
+
+所有节点都包含`type`字段：
+- **叶子节点**：Column、Literal - 只有type和value字段
+- **运算符节点**：And、Or、GT、GTE、LT、LTE、EQ、NEQ - 有type、left、right字段
+
+示例：
+```json
+{
+  "type": "GT",
+  "left": {"type": "Column", "value": "age"},
+  "right": {"type": "Literal", "value": 30}
+}
+```
 
 ## 错误处理
 

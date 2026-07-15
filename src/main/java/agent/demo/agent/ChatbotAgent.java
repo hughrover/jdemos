@@ -167,7 +167,7 @@ public class ChatbotAgent {
 	public ToolCallback sqlAstParser() {
 		SqlAstTool sqlAstTool = new SqlAstTool();
 		return FunctionToolCallback.builder("sql_ast_parser", sqlAstTool)
-				.description("SQL抽象语法树解析工具。将SQL语句解析为抽象语法树(AST)，并输出WHERE条件部分的表达式结构。支持MySQL方言，可处理包含AND、OR等逻辑运算符的复杂查询条件。")
+				.description("SQL抽象语法树解析工具。将SQL语句解析为抽象语法树(AST)，并输出WHERE条件部分的JSON格式逻辑树。支持MySQL方言，可处理包含AND、OR等逻辑运算符的复杂查询条件。")
 				.inputType(SqlAstTool.SqlRequest.class)
 				.build();
 	}
@@ -177,7 +177,7 @@ public class ChatbotAgent {
 	public ToolCallback nlToSqlConverter() {
 		NlToSqlTool nlToSqlTool = new NlToSqlTool();
 		return FunctionToolCallback.builder("nl_to_sql_converter", nlToSqlTool)
-				.description("自然语言转SQL查询工具。解析用户输入的自然语言查询条件，识别AND/OR等逻辑关系，将其转换为用户表的查询SQL，并输出WHERE条件部分的抽象语法树(AST)。支持中文字段名映射，如'年龄'映射为'age'，'城市'映射为'city'等。")
+				.description("自然语言转SQL查询工具。解析用户输入的自然语言查询条件，识别AND/OR等逻辑关系，将其转换为用户表的查询SQL，并输出WHERE条件部分的JSON格式逻辑树。支持中文字段名映射，如'年龄'映射为'age'，'城市'映射为'city'等。")
 				.inputType(NlToSqlTool.Request.class)
 				.build();
 	}

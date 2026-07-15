@@ -7,12 +7,12 @@ description: 当用户需要通过自然语言描述查询条件时使用此技�
 
 ## 概述
 
-本技能将用户的自然语言查询条件转换为SQL语句，并输出WHERE条件部分的抽象语法树(AST)。支持：
+本技能将用户的自然语言查询条件转换为SQL语句，并输出WHERE条件部分的JSON格式逻辑树。支持：
 1. **逻辑关系识别** - 识别"且"、"或"等逻辑关系词
 2. **比较运算符识别** - 识别"大于"、"小于"、"等于"等比较词
 3. **字段名映射** - 将中文字段名映射为英文字段名
 4. **SQL生成** - 生成完整的查询SQL
-5. **AST输出** - 输出WHERE条件的抽象语法树
+5. **JSON逻辑树输出** - 输出WHERE条件的JSON格式逻辑树，便于程序处理
 
 ## 重要说明：使用自然语言查询工具
 
@@ -75,9 +75,9 @@ nl_to_sql_converter(input="年龄大于30且城市是上海")
 {WHERE条件表达式}
 ```
 
-## 🌳 抽象语法树(AST)
-```
-{WHERE条件的AST结构}
+## 🌳 JSON逻辑树
+```json
+{WHERE条件的JSON格式逻辑树}
 ```
 
 ## 📊 查询分析
@@ -97,7 +97,14 @@ nl_to_sql_converter(input="年龄大于30且城市是上海")
 用户：查询年龄大于30的用户
 步骤：nl_to_sql_converter(input="年龄大于30")
 → 生成SQL: SELECT * FROM users WHERE age > 30
-→ 输出AST: age > 30
+→ 输出JSON逻辑树:
+{
+  "expression": {
+    "type": "GT",
+    "left": {"type": "Column", "value": "age"},
+    "right": {"type": "Literal", "value": 30}
+  }
+}
 → 生成查询报告
 ```
 
@@ -107,7 +114,22 @@ nl_to_sql_converter(input="年龄大于30且城市是上海")
 用户：查找年龄大于30且城市是上海的用户
 步骤：nl_to_sql_converter(input="年龄大于30且城市是上海")
 → 生成SQL: SELECT * FROM users WHERE age > 30 AND city = '上海'
-→ 输出AST: (age > 30 AND city = '上海')
+→ 输出JSON逻辑树:
+{
+  "expression": {
+    "type": "And",
+    "left": {
+      "type": "GT",
+      "left": {"type": "Column", "value": "age"},
+      "right": {"type": "Literal", "value": 30}
+    },
+    "right": {
+      "type": "EQ",
+      "left": {"type": "Column", "value": "city"},
+      "right": {"type": "Literal", "value": "上海"}
+    }
+  }
+}
 → 生成查询报告
 ```
 
@@ -117,7 +139,22 @@ nl_to_sql_converter(input="年龄大于30且城市是上海")
 用户：筛选职业是工程师或者产品经理的人
 步骤：nl_to_sql_converter(input="职业是工程师或者产品经理")
 → 生成SQL: SELECT * FROM users WHERE occupation = '工程师' OR occupation = '产品经理'
-→ 输出AST: (occupation = '工程师' OR occupation = '产品经理')
+→ 输出JSON逻辑树:
+{
+  "expression": {
+    "type": "Or",
+    "left": {
+      "type": "EQ",
+      "left": {"type": "Column", "value": "occupation"},
+      "right": {"type": "Literal", "value": "工程师"}
+    },
+    "right": {
+      "type": "EQ",
+      "left": {"type": "Column", "value": "occupation"},
+      "right": {"type": "Literal", "value": "产品经理"}
+    }
+  }
+}
 → 生成查询报告
 ```
 
@@ -127,7 +164,30 @@ nl_to_sql_converter(input="年龄大于30且城市是上海")
 用户：查找年龄大于30且城市是上海或者状态是活跃的用户
 步骤：nl_to_sql_converter(input="年龄大于30且城市是上海或者状态是活跃")
 → 生成SQL: SELECT * FROM users WHERE age > 30 AND city = '上海' OR status = '活跃'
-→ 输出AST: (age > 30 AND city = '上海' OR status = '活跃')
+→ 输出JSON逻辑树:
+{
+  "expression": {
+    "type": "Or",
+    "left": {
+      "type": "And",
+      "left": {
+        "type": "GT",
+        "left": {"type": "Column", "value": "age"},
+        "right": {"type": "Literal", "value": 30}
+      },
+      "right": {
+        "type": "EQ",
+        "left": {"type": "Column", "value": "city"},
+        "right": {"type": "Literal", "value": "上海"}
+      }
+    },
+    "right": {
+      "type": "EQ",
+      "left": {"type": "Column", "value": "status"},
+      "right": {"type": "Literal", "value": "活跃"}
+    }
+  }
+}
 → 生成查询报告
 ```
 
@@ -213,7 +273,7 @@ nl_to_sql_converter(input="年龄大于30且城市是上海")
 1. **准确识别**：正确识别逻辑关系和比较运算符
 2. **正确映射**：准确映射中文字段名到英文字段名
 3. **SQL规范**：生成的SQL语法正确
-4. **AST清晰**：输出的AST结构易于理解
+4. **JSON逻辑树清晰**：输出的JSON逻辑树结构一致，便于递归解析
 5. **错误提示**：无法识别时提供友好提示
 
 ## 数据说明

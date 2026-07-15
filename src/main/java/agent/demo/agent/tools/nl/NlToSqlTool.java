@@ -84,7 +84,7 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
     public Response apply(Request request) {
         String input = request.input();
         if (input == null || input.trim().isEmpty()) {
-            return new Response(false, "查询条件不能为空", input, null, null, null);
+            return new Response(false, "查询条件不能为空", input, null, null, null, null);
         }
 
         try {
@@ -92,7 +92,7 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
             List<QueryCondition> conditions = parseNaturalLanguage(input);
 
             if (conditions.isEmpty()) {
-                return new Response(false, "无法识别查询条件，请提供更明确的描述", input, null, null, null);
+                return new Response(false, "无法识别查询条件，请提供更明确的描述", input, null, null, null, null);
             }
 
             // 第二步：生成SQL
@@ -106,14 +106,16 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
             SqlAstTool.SqlResponse sqlResponse = sqlAstTool.apply(sqlRequest);
 
             String whereAst = null;
+            Map<String, Object> whereAstJson = null;
             if (sqlResponse.success()) {
                 whereAst = sqlResponse.whereAst();
+                whereAstJson = sqlResponse.whereAstJson();
             }
 
-            return new Response(true, "解析成功", input, sql, whereCondition, whereAst);
+            return new Response(true, "解析成功", input, sql, whereCondition, whereAst, whereAstJson);
 
         } catch (Exception e) {
-            return new Response(false, "解析异常: " + e.getMessage(), input, null, null, null);
+            return new Response(false, "解析异常: " + e.getMessage(), input, null, null, null, null);
         }
     }
 
@@ -357,6 +359,7 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
         String originalInput,
         String generatedSql,
         String whereCondition,
-        String whereAst
+        String whereAst,
+        Map<String, Object> whereAstJson
     ) {}
 }
