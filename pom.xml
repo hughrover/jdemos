@@ -110,6 +110,13 @@
             <version>2.5.1</version>
         </dependency>
 
+        <!-- JSqlParser - SQL parsing library -->
+        <dependency>
+            <groupId>com.github.jsqlparser</groupId>
+            <artifactId>jsqlparser</artifactId>
+            <version>4.7</version>
+        </dependency>
+
         <!-- Jackson for JSON processing -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
