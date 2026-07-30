@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>保险客户数据 nl2sql 查询验证技术方案</title>
+<style>
+  :root {
+    --primary: #1a56db;
+    --bg: #f8fafc;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --border: #e5e7eb;
+    --ok: #059669;
+    --warn: #d97706;
+    --no: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Helvetica Neue", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+    margin: 0;
+    padding: 40px 16px;
+  }
+  .container { max-width: 960px; margin: 0 auto; background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 48px 56px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  h1 { font-size: 26px; border-bottom: 3px solid var(--primary); padding-bottom: 12px; margin-top: 0; }
+  h2 { font-size: 20px; color: var(--primary); margin-top: 40px; border-left: 4px solid var(--primary); padding-left: 12px; }
+  h3 { font-size: 16px; margin-top: 24px; }
+  .meta { color: var(--muted); font-size: 13px; margin-bottom: 32px; }
+  table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-weight: 600; }
+  code { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 13px; }
+  pre { background: #0f172a; color: #e2e8f0; padding: 16px 20px; border-radius: 8px; overflow-x: auto; font-size: 13px; line-height: 1.6; }
+  pre code { background: none; color: inherit; padding: 0; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+  .tag-ok { background: #d1fae5; color: var(--ok); }
+  .tag-part { background: #fef3c7; color: var(--warn); }
+  .tag-no { background: #fee2e2; color: var(--no); }
+  .f-sens { color: var(--no); font-weight: 600; }
+  .f-cov { color: var(--ok); font-weight: 600; }
+  .f-sens.f-cov { border-bottom: 2px solid var(--ok); }
+  .flow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
+  .flow .step { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; padding: 10px 16px; border-radius: 8px; font-size: 14px; font-weight: 500; }
+  .flow .arrow { color: var(--muted); font-weight: bold; }
+  .note { background: #fffbeb; border-left: 4px solid var(--warn); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; font-size: 14px; }
+  .info { background: #eff6ff; border-left: 4px solid var(--primary); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; font-size: 14px; }
+  ul { padding-left: 22px; }
+  .footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>保险客户数据 nl2sql 查询验证技术方案</h1>
+<div class="meta">版本 v1.0 &nbsp;|&nbsp; 项目 jdemos &nbsp;|&nbsp; 更新日期 2026-07-30 &nbsp;|&nbsp; 状态：已完成并验证</div>
+
+<h2>0. 提数需求清单（来源：data/提数需求整理.pdf）</h2>
+<div class="note">⚠️ PDF 原文要求：姓名、证件号、手机号、邮箱等为<strong>个人敏感信息</strong>，提数及使用过程需按个人信息保护要求做脱敏/加密处理。</div>
+<p style="font-size:13px;color:var(--muted);margin:8px 0 0">图例：<span class="f-sens">红色 = 敏感字段</span>（需脱敏/加密）&nbsp;·&nbsp;<span class="f-cov">绿色 = 本次验证已覆盖字段</span>&nbsp;·&nbsp;<span class="f-sens f-cov">红字绿下划线 = 敏感且已覆盖</span></p>
+<table>
+  <tr><th>序号</th><th>所属模块</th><th>数据项</th><th>核心字段 / 内容</th><th>说明 / 示例</th></tr>
+  <tr><td>1</td><td rowspan="4"><strong>一、投保保单全量信息</strong><br><small>（各保险系统通用基础数据表）</small></td><td>投保人/被保人/受益人完整信息</td><td><span class="f-sens f-cov">姓名</span>、<span class="f-sens f-cov">证件号</span>、<span class="f-cov">年龄</span>、<span class="f-cov">职业</span>、<span class="f-sens f-cov">联系方式（手机号/邮箱）</span>、<span class="f-sens f-cov">家庭住址</span>、<span class="f-sens">银行卡后 4 位</span></td><td>覆盖三类人员角色的完整信息</td></tr>
+  <tr><td>2</td><td>保单基础要素</td><td><span class="f-cov">保单号</span>、<span class="f-cov">险种类型</span>、<span class="f-cov">保单生效日</span>、<span class="f-cov">保单满期日</span></td><td>险种类型涵盖：重疾险、医疗险、年金险、寿险、意外险、增额终身寿险、长期护理险</td></tr>
+  <tr><td>3</td><td>缴费规则信息</td><td><span class="f-cov">缴费年期</span>、<span class="f-cov">缴费频次（年交/月交/季交）</span>、<span class="f-cov">应交保费</span>、已交期数</td><td></td></tr>
+  <tr><td>4</td><td>保额核心数据</td><td><span class="f-cov">基本保额</span>、重疾赔付保额、轻症/中症赔付保额、身故保额、<span class="f-cov">对应保费</span></td><td></td></tr>
+  <tr><td>5</td><td rowspan="4"><strong>二、保全操作全量记录</strong><br><small>（统一记录操作时间、办理渠道、审批状态；保单贷款、保单复效可单独拆分细化）</small></td><td>基础信息变更</td><td>投保人/被保人信息修改、<span class="f-sens">地址</span>/<span class="f-sens">电话</span>/<span class="f-sens">银行卡</span>信息变更、受益人变更</td><td>涉及敏感信息修改流水，需重点关注</td></tr>
+  <tr><td>6</td><td>保单权益保全</td><td>减保、加保、保单贷款、贷款还款、保单复效、退保、犹豫期退保</td><td>业务逻辑较复杂，可后置排布</td></tr>
+  <tr><td>7</td><td>缴费类保全</td><td>缴费方式变更、暂停缴费、自动垫交启用/自动垫交终止</td><td></td></tr>
+  <tr><td>8</td><td>保单关系变更</td><td>保单转让、投保人变更、投保人豁免新增/投保人豁免取消</td><td></td></tr>
+  <tr><td>9</td><td rowspan="2"><strong>三、理赔信息</strong><br><small>（核心：理赔发生时间、出险原因、赔付金额）</small></td><td>历史理赔流水</td><td><span class="f-cov">报案时间</span>、<span class="f-cov">出险类型（疾病住院/重疾/意外医疗/身故）</span>、<span class="f-cov">报案金额</span>、<span class="f-cov">实际赔付金额</span>、<span class="f-cov">赔付日期</span></td><td>全覆盖记录</td></tr>
+  <tr><td>10</td><td>未结理赔案件</td><td><span class="f-cov">待审核、待补资料、待打款等各类未结案案件进度</span></td><td>实时记录；本次通过理赔表案件状态覆盖</td></tr>
+  <tr><td>11</td><td><strong>四、生存金/年金给付信息</strong><br><small>（核心：给付时间、给付原因、给付金额）</small></td><td>固定给付流水记录</td><td><span class="f-cov">教育金、养老金、生存金、满期金、分红到账记录；领取时间、领取金额、领取方式（自动转账/柜台领取）</span></td><td></td></tr>
+  <tr><td>12</td><td><strong>五、客户平台权益信息</strong></td><td>权益获取全量信息</td><td>权益获取时间、权益类型、权益等级</td><td>例：2025年3月12日获取太保家园青春版资格函；权益等级升级差额仅留存当前最新数据，纳入客户标签表，不纳入本明细清单</td></tr>
+  <tr><td>13</td><td><strong>六、保单四大账户信息</strong></td><td>分红账户、万能账户、投连账户、生存金账户</td><td>账户结算时间、结算收益金额</td><td>可单表统一承载，适配一体化收益账单；例：XX 时间分红到账 XX 元、XX 时间万能账户结算收益 XX 元</td></tr>
+  <tr><td>14</td><td><strong>七、客户平台活动参与信息</strong></td><td>营销活动参与全量记录</td><td>参与时间、活动类型、活动名称</td><td>依托现有活动标签数据落地；例：2026年7月27日参与普客-颐护添年-养客专项活动</td></tr>
+  <tr><td>15</td><td><strong>八、客户拜访触达记录（拜访V30）</strong></td><td>全渠道触达拜访信息</td><td>触达时间、触达方式、拜访细节</td><td>例：2026年6月上门面访客户；2026年5月上门面访、递送计划书，客户浏览时长 5 分钟</td></tr>
+  <tr><td>16</td><td><strong>九、产品计划书浏览记录</strong></td><td>计划书浏览行为数据</td><td>浏览时间、对应产品、浏览时长</td><td>例：2026年1月浏览分红 1 号产品计划书，浏览时长超 5 分钟</td></tr>
+</table>
+
+<h2>1. 背景与目标</h2>
+<p>根据《客户数据提数需求清单》（data/提数需求整理.pdf），业务侧需要覆盖投保保单、保全、理赔、生存金给付等 9 大模块的客户数据提取能力。本方案在不依赖外部数据库服务的前提下，验证 <strong>nl2sql（自然语言转 SQL）技能</strong>的端到端可行性：</p>
+<div class="flow">
+  <span class="step">中文自然语言查询</span><span class="arrow">→</span>
+  <span class="step">NlToSqlTool 解析生成 SQL + AST</span><span class="arrow">→</span>
+  <span class="step">SqlExecutorTool 安全校验</span><span class="arrow">→</span>
+  <span class="step">SQLite 真实执行</span><span class="arrow">→</span>
+  <span class="step">脱敏结果返回</span>
+</div>
+<p>选型说明：SQLite 为嵌入式无服务数据库，整个库为单个文件，无需账号体系与服务进程，零配置即可集成进 Java 工程，非常适合本验证场景。</p>
+
+<h2>2. 总体架构</h2>
+<table>
+  <tr><th>层</th><th>组件</th><th>职责</th></tr>
+  <tr><td>技能层</td><td><code>skills/nl-to-sql-converter/SKILL.md</code></td><td>定义触发词、操作流程、按表字段映射与报告模板，指导 Agent 调用工具</td></tr>
+  <tr><td>工具层</td><td><code>NlToSqlTool</code><br><code>SqlAstTool</code><br><code>SqlExecutorTool</code></td><td>自然语言 → SQL + AST（逻辑树）；SQL 安全校验 + JDBC 执行 + 敏感字段脱敏</td></tr>
+  <tr><td>数据层</td><td><code>schema.sql</code><br><code>MockDataGenerator</code><br><code>data/nl2sql_demo.db</code></td><td>4 张核心表 DDL；JSON 种子 + 固定种子随机 mock 灌库；SQLite 库文件</td></tr>
+</table>
+
+<h2>3. 数据模型（按 PDF 核心子集设计）</h2>
+<p>DDL 位于 <code>src/main/resources/nl2sql/schema.sql</code>，库文件生成至 <code>data/nl2sql_demo.db</code>（已加入 .gitignore）。</p>
+
+<h3>3.1 customer 客户表 <span class="tag tag-ok">PDF 模块一·数据项1</span></h3>
+<table>
+  <tr><th>字段</th><th>类型</th><th>PDF 对应字段</th></tr>
+  <tr><td>id</td><td>INTEGER PK</td><td>客户主键</td></tr>
+  <tr><td>name / id_card / age / gender</td><td>TEXT / INTEGER</td><td>姓名、证件号、年龄、性别</td></tr>
+  <tr><td>phone / email / address</td><td>TEXT</td><td>联系方式（手机号/邮箱）、家庭住址</td></tr>
+  <tr><td>occupation / company</td><td>TEXT</td><td>职业、单位</td></tr>
+</table>
+
+<h3>3.2 policy 保单表 <span class="tag tag-ok">PDF 模块一·数据项2/3/4</span></h3>
+<table>
+  <tr><th>字段</th><th>类型</th><th>PDF 对应字段</th></tr>
+  <tr><td>policy_id</td><td>TEXT PK</td><td>保单号</td></tr>
+  <tr><td>policyholder_id / insured_name / beneficiary_name</td><td>INTEGER / TEXT</td><td>投保人、被保人、受益人</td></tr>
+  <tr><td>insurance_type</td><td>TEXT</td><td>险种类型</td></tr>
+  <tr><td>premium / sum_insured</td><td>REAL</td><td>应交保费、基本保额</td></tr>
+  <tr><td>payment_years / payment_frequency</td><td>INTEGER / TEXT</td><td>缴费年期、缴费频次（年交/月交/季交）</td></tr>
+  <tr><td>start_date / end_date / status</td><td>TEXT</td><td>保单生效日、满期日、状态</td></tr>
+</table>
+
+<h3>3.3 claim 理赔表 <span class="tag tag-ok">PDF 模块三</span></h3>
+<table>
+  <tr><th>字段</th><th>类型</th><th>PDF 对应字段</th></tr>
+  <tr><td>claim_id / policy_id</td><td>TEXT PK / FK</td><td>理赔编号、关联保单号</td></tr>
+  <tr><td>report_date / pay_date</td><td>TEXT</td><td>报案时间、赔付日期</td></tr>
+  <tr><td>incident_type</td><td>TEXT</td><td>出险类型（疾病住院/重疾/意外医疗/身故）</td></tr>
+  <tr><td>report_amount / paid_amount</td><td>REAL</td><td>报案金额、实际赔付金额</td></tr>
+  <tr><td>status</td><td>TEXT</td><td>案件状态（已赔付/待审核/待补资料/待打款，覆盖"未结案件进度"）</td></tr>
+</table>
+
+<h3>3.4 benefit_payment 生存金/年金给付表 <span class="tag tag-ok">PDF 模块四</span></h3>
+<table>
+  <tr><th>字段</th><th>类型</th><th>PDF 对应字段</th></tr>
+  <tr><td>id / policy_id</td><td>INTEGER PK / FK</td><td>主键、关联保单号</td></tr>
+  <tr><td>benefit_type</td><td>TEXT</td><td>给付类型（教育金/养老金/生存金/满期金/分红）</td></tr>
+  <tr><td>pay_date / amount</td><td>TEXT / REAL</td><td>领取时间、领取金额</td></tr>
+  <tr><td>receive_method</td><td>TEXT</td><td>领取方式（自动转账/柜台领取）</td></tr>
+</table>
+
+<h2>4. Mock 数据方案</h2>
+<p><code>agent.demo.nl2sql.MockDataGenerator</code>（含 main 方法，可独立运行），全部随机数使用固定种子 <code>Random(42)</code>，保证结果可重复：</p>
+<ul>
+  <li><strong>customer</strong>：全量导入 <code>data/customers.json</code>（1000 条），程序补生成 18 位 mock 证件号；</li>
+  <li><strong>policy</strong>：全量导入 <code>data/insurance_policies.json</code>（2023 条），补生成缴费年期（5/10/15/20/30）、缴费频次、受益人；</li>
+  <li><strong>claim</strong>：约 30% 保单生成 1-3 条理赔，金额与保额关联，已赔付案件才有赔付日期；</li>
+  <li><strong>benefit_payment</strong>：对险种含"年金/教育"的保单生成 1-5 条给付记录。</li>
+</ul>
+<p>当前库实测行数：customer = 1000、policy = 2023、claim = 1178、benefit_payment = 578，外键孤儿记录 = 0。</p>
+
+<h2>5. 核心组件设计</h2>
+
+<h3>5.1 NlToSqlTool（自然语言 → SQL）</h3>
+<p>位置：<code>src/main/java/agent/demo/agent/tools/nl/NlToSqlTool.java</code>，规则解析实现（非 LLM），向后兼容。</p>
+<ul>
+  <li><strong>请求模型</strong>：<code>Request(String input, String table)</code>，兼容构造器缺省 <code>table = "users"</code>，旧行为不变；</li>
+  <li><strong>解析能力</strong>：逻辑词（且/并且/和/或/或者…→ AND/OR），比较词（大于/至少/不是…→ &gt;/&gt;=/!= 等）；</li>
+  <li><strong>按表字段映射</strong>（<code>TABLE_FIELD_MAPPINGS</code>）：
+    <table>
+      <tr><th>表</th><th>中文映射示例</th></tr>
+      <tr><td>users / customer</td><td>年龄→age、城市→city、职业→occupation、电话/手机→phone、邮箱→email、证件号→id_card、姓名→name …</td></tr>
+      <tr><td>policy</td><td>保单号→policy_id、险种(类型)→insurance_type、保费→premium、保额→sum_insured、缴费年期→payment_years、缴费频次→payment_frequency、生效日→start_date、满期日→end_date、投保人/被保人/受益人</td></tr>
+      <tr><td>claim</td><td>报案时间→report_date、出险类型→incident_type、报案金额→report_amount、赔付金额→paid_amount、赔付日期→pay_date、状态→status</td></tr>
+      <tr><td>benefit_payment</td><td>给付类型→benefit_type、给付时间→pay_date、给付金额→amount、领取方式→receive_method</td></tr>
+    </table>
+  </li>
+  <li><strong>安全</strong>：表名白名单校验，未注册表直接拒绝，防注入；</li>
+  <li><strong>输出</strong>：完整 SQL、WHERE 条件、JSON 格式 AST 逻辑树（复用 SqlAstTool / JSqlParser）。</li>
+</ul>
+
+<h3>5.2 SqlExecutorTool（SQL 执行 + 脱敏）</h3>
+<p>位置：<code>src/main/java/agent/demo/agent/tools/sql/SqlExecutorTool.java</code>。</p>
+<ul>
+  <li><strong>安全校验</strong>：JSqlParser 解析，仅允许<strong>单条 SELECT</strong>，拒绝 INSERT/UPDATE/DELETE/DROP/多语句；</li>
+  <li><strong>执行</strong>：sqlite-jdbc 3.46.1.3 直连库文件（SQLite 无服务、无账号，JDBC URL 即文件路径），返回列名、行数、前 50 行数据及 truncated 标志；</li>
+  <li><strong>敏感字段脱敏</strong>（落实 PDF 合规要求）：
+    <table>
+      <tr><th>字段</th><th>脱敏规则</th><th>示例</th></tr>
+      <tr><td>phone</td><td>前 3 位 + **** + 后 4 位</td><td>138****1234</td></tr>
+      <tr><td>id_card</td><td>前 6 位 + ******** + 后 4 位</td><td>110101********1234</td></tr>
+      <tr><td>email</td><td>首字符 + ***@ + 域名</td><td>t***@qq.com</td></tr>
+    </table>
+  </li>
+</ul>
+
+<h2>6. 使用示例</h2>
+<p>用户提问：<em>"查询保单表里险种类型是教育保险且保费大于30000的记录"</em></p>
+<pre><code>-- 第一步：NlToSqlTool(input="险种类型是教育保险且保费大于30000", table="policy")
+SELECT * FROM policy WHERE insurance_type = '教育保险' AND premium &gt; 30000
+
+-- 第二步：AST 逻辑树
+{"expression": {"type": "And",
+  "left":  {"type": "EQ", "left": {"type":"Column","value":"insurance_type"},
+            "right": {"type":"Literal","value":"教育保险"}},
+  "right": {"type": "GT", "left": {"type":"Column","value":"premium"},
+            "right": {"type":"Literal","value":30000}}}}
+
+-- 第三步：SqlExecutorTool 执行 → 返回脱敏后的行数据（≤50 行）</code></pre>
+<p>重新生成演示库：</p>
+<pre><code>mvn -q compile
+java -cp "target/classes:$(mvn -q dependency:build-classpath -Dmdep.outputFile=/dev/stdout)" \
+     agent.demo.nl2sql.MockDataGenerator</code></pre>
+
+<h2>7. 测试与验证</h2>
+<table>
+  <tr><th>测试类</th><th>覆盖点</th><th>结果</th></tr>
+  <tr><td>NlToSqlToolTest（29 例）</td><td>原 21 例兼容 + 8 例保险域（policy/claim/benefit_payment 映射、表名白名单拒绝）</td><td><span class="tag tag-ok">全绿</span></td></tr>
+  <tr><td>SqlExecutorToolTest（7 例）</td><td>SELECT 执行、脱敏生效、非 SELECT ×4 拒绝、多语句拒绝、截断、NL→SQL→执行端到端</td><td><span class="tag tag-ok">全绿</span></td></tr>
+  <tr><td>MockDataGeneratorTest</td><td>四表行数、外键有效性、证件号 18 位</td><td><span class="tag tag-ok">全绿</span></td></tr>
+</table>
+<div class="note">⚠️ 全量 <code>mvn test</code> 中 ResponseTrackerTest（dedup 包）存在 3 个<strong>既有失败</strong>，已通过 stash 对照实验确认与本次改动无关，建议另行排查。</div>
+
+<h2>8. PDF 需求覆盖情况</h2>
+<table>
+  <tr><th>PDF 模块</th><th>覆盖状态</th><th>说明</th></tr>
+  <tr><td>一、投保保单全量信息</td><td><span class="tag tag-part">部分覆盖</span></td><td>保单要素/缴费规则/基本保额已覆盖；缺银行卡后4位、已交期数、分项赔付保额（重疾/轻症/中症/身故）</td></tr>
+  <tr><td>二、保全操作全量记录</td><td><span class="tag tag-no">未覆盖</span></td><td>PDF 标注"业务逻辑复杂，可后置排布"</td></tr>
+  <tr><td>三、理赔信息</td><td><span class="tag tag-ok">基本覆盖</span></td><td>历史流水全覆盖；未结案件通过 status 支持</td></tr>
+  <tr><td>四、生存金/年金给付</td><td><span class="tag tag-ok">覆盖</span></td><td>给付类型/时间/金额/方式齐全</td></tr>
+  <tr><td>五~九（权益/账户/活动/拜访/计划书）</td><td><span class="tag tag-no">未覆盖</span></td><td>留待后续迭代</td></tr>
+</table>
+<div class="info">ℹ️ 种子 JSON 中险种为"教育保险/财产保险"等 10 类，无 PDF 示例中的"重疾险"，查询时需按实际险种名提问。</div>
+
+<h2>9. 能力边界</h2>
+<p>当前方案是<strong>规则解析版 nl2sql 验证原型</strong>，对话与查询能力有明确边界，使用前应知悉：</p>
+
+<h3>9.1 能做到 <span class="tag tag-ok">支持</span></h3>
+<ul>
+  <li><strong>单表中文条件查询</strong>：对 4 张已注册表（customer / policy / claim / benefit_payment），用中文描述筛选条件，如"查询险种类型是教育保险且保费大于30000的保单"、"出险类型是重疾或者意外医疗的理赔记录"；</li>
+  <li><strong>比较与逻辑组合</strong>：等于/不等于、大于/小于/至少/不超过等比较词，以及"且/并且/和"（AND）、"或/或者"（OR）的多条件组合；</li>
+  <li><strong>中文字段口语映射</strong>：手机/电话→phone、证件号→id_card、赔付金额→paid_amount 等，无需记英文字段名；</li>
+  <li><strong>安全执行与合规输出</strong>：仅允许单条 SELECT，拒绝一切写操作与多语句；结果中手机号、证件号、邮箱自动脱敏，超过 50 行自动截断；</li>
+  <li><strong>可视化校验</strong>：每次生成同时输出 WHERE 条件与 AST 逻辑树，便于人工核对语义是否正确；</li>
+  <li><strong>复杂 SQL 代执行</strong>：JOIN、GROUP BY 等复杂语句虽不能从自然语言生成，但由人工或上层 Agent 写好后，可交给 SqlExecutorTool 安全执行（执行层不限制 JOIN/聚合）。</li>
+</ul>
+
+<h3>9.2 不能做到 <span class="tag tag-no">暂不支持</span></h3>
+<ul>
+  <li><strong>跨表/聚合类自然语言查询</strong>：如"每个客户名下有几张保单"、"赔付率最高的险种是哪个"、"查张三的所有保单和理赔"——涉及 JOIN、GROUP BY、子查询，规则解析无法生成，只能人工写 SQL 后代执行；</li>
+  <li><strong>多轮对话与指代消解</strong>：如追问"那他的理赔呢？"——每轮提问需完整表述条件并指定目标表，不支持上下文承接；</li>
+  <li><strong>模糊语义与同义泛化</strong>：如"小孩的教育金"≈"教育保险"、"赔了的案子"≈"已赔付"——需按映射表中登记的中文词提问，未登记的近义词无法识别；</li>
+  <li><strong>未建表主题</strong>：保全记录、权益、账户、活动、拜访、计划书（PDF 模块二、五~九）尚无表结构，相关提问会被表名白名单直接拒绝；</li>
+  <li><strong>排序/分页/TOP-N</strong>：结果固定返回前 50 行，不支持"按保费从高到低取前 10"这类自然语言表达；</li>
+  <li><strong>细粒度权限控制</strong>：SQLite 无账号体系，脱敏为全局固定规则，无法按角色区分可见范围。</li>
+</ul>
+
+<h2>10. 多主题数据如何关联（JOIN）</h2>
+<p>PDF 中不同主题的数据散落在多张表，关联设计以<strong>"人"（customer）和"单"（policy）为双枢纽</strong>：</p>
+<table>
+  <tr><th>关联关系</th><th>关联键</th><th>说明</th></tr>
+  <tr><td>customer → policy</td><td><code>customer.id = policy.policyholder_id</code></td><td>一个客户（投保人）可持有多张保单，1 : N</td></tr>
+  <tr><td>policy → claim</td><td><code>policy.policy_id = claim.policy_id</code></td><td>一张保单可发生多次理赔，1 : N</td></tr>
+  <tr><td>policy → benefit_payment</td><td><code>policy.policy_id = benefit_payment.policy_id</code></td><td>一张保单可有多笔生存金/年金给付，1 : N</td></tr>
+</table>
+<p>即：<strong>所有业务表都挂在 policy 上，policy 再挂回 customer</strong>。任意主题都能通过最多两跳回到客户维度，例如"某客户的全部赔付明细"：</p>
+<pre><code>SELECT c.name, p.policy_id, p.insurance_type, cl.incident_type, cl.paid_amount, cl.pay_date
+FROM customer c
+JOIN policy p  ON p.policyholder_id = c.id
+JOIN claim  cl ON cl.policy_id      = p.policy_id
+WHERE c.name = '张三' AND cl.status = '已赔付';</code></pre>
+<div class="note">⚠️ 两点现状说明：
+  <ul style="margin:6px 0 0">
+    <li>mock 库中 policy 的<strong>被保人、受益人目前存的是姓名文本</strong>（简化处理），真实库中应是被保人/受益人的客户 ID 外键，届时可与 customer 再各加一条 JOIN 边，形成"一单多人"的完整关系网；</li>
+    <li>当前规则版 NlToSqlTool <strong>只生成单表 SQL</strong>，跨主题查询现阶段走"人工/Agent 写 JOIN → SqlExecutorTool 执行"的路径；让自然语言直接生成 JOIN，是引入 LLM 生成后的中期目标（见后续规划）。</li>
+  </ul>
+</div>
+
+<h2>11. 难点与风险</h2>
+<ul>
+  <li><strong>主题分散、九类数据横跨多个业务场景</strong>：PDF 的九类需求散落在客户、投保保单、保全、理赔、生存金给付、权益、账户、活动、拜访等不同业务域，各自归属不同上游系统，数据口径、更新频率、枚举字典（险种类型、案件状态、保全类型等）均不一致，整合成本高；</li>
+  <li><strong>数据底表尚未 ready（最大风险）</strong>：本次验证用的 4 张表是<strong>按 PDF 核心子集自行设计的 mock 结构，并非真实底表</strong>。真实底表的字段命名、编码规范、主外键设计均未确认，现有 schema、字段映射和 mock 数据在接入真实库时大概率需要返工；</li>
+  <li><strong>JOIN 路径未经验证</strong>：真实库中客户—保单—理赔的关联可能并非直接外键，而是经过产品、险种、机构等中间表，关联键也可能是一单多人的客户角色表。第 10 节描述的双枢纽模型需在真实底表就绪后重新核对；</li>
+  <li><strong>枚举口径待对齐</strong>：mock 库险种为"教育保险/财产保险"等 10 类，与 PDF 示例的"重疾险"等口径不同；案件状态、给付类型同理。口径不一致会直接导致自然语言条件匹配不上数据；</li>
+  <li><strong>合规方案需在真实库上重做</strong>：当前脱敏是执行层固定规则，真实场景需结合行列级权限、按角色脱敏，这依赖带账号体系的数据库（MySQL/PostgreSQL），SQLite 验证环境覆盖不到。</li>
+</ul>
+
+<h2>12. 后续规划</h2>
+<p>本次技术验证<strong>仅选取 4 张表</strong>（customer / policy / claim / benefit_payment）验证了 nl2sql 链路的端到端可行性，并未、也不需要一次性补齐 PDF 全部九大模块的表结构。要真正在生产环境支撑该提数需求，后续工作重点不是"补表"，而是<strong>摸清真实数据家底、分期接入、逐步升级查询能力</strong>：</p>
+
+<h3>12.1 数据摸底与治理（前置工作）</h3>
+<ul>
+  <li><strong>梳理分布与存储</strong>：理清九大模块数据在真实离线数仓中的分布——各主题归属哪些上游业务系统、存储在数仓哪一层、表粒度与主外键设计如何，明确数据负责人与口径；</li>
+  <li><strong>评估清洗需求</strong>：核对各主题数据质量，判断是否需要清洗、加工与口径统一（险种类型、案件状态、给付类型等枚举字典对齐），产出可供查询的标准化主题表/宽表；</li>
+  <li><strong>敏感数据合规盘点</strong>：姓名、证件号、手机号、邮箱、住址、银行卡等敏感字段在数仓中的存储形态（明文/加密），以及脱敏与权限管控要求。</li>
+</ul>
+
+<h3>12.2 数据回流与线上承载</h3>
+<ul>
+  <li><strong>承载选型</strong>：评估清洗后的数据回流到线上<strong>分析型数据库</strong>（适合多维聚合、行为类大数据量分析）还是<strong>关系型数据库</strong>（适合保单/理赔明细点查），或两者结合按主题分流；</li>
+  <li><strong>回流链路</strong>：明确离线数仓 → 线上库的同步链路、更新频率（T+1 / 准实时）与一致性保障；</li>
+  <li><strong>合规落地</strong>：在带账号体系的线上库上落地行列级权限与按角色脱敏（SQLite 验证环境无账号体系，覆盖不到该能力）。</li>
+</ul>
+
+<h3>12.3 分期支持路线（建议）</h3>
+<table>
+  <tr><th>阶段</th><th>覆盖主题</th><th>说明</th></tr>
+  <tr><td>一期</td><td>保单、理赔、生存金/年金给付（本次验证已覆盖主题）</td><td>用真实底表替换 mock 结构，优先支撑高频明细查询</td></tr>
+  <tr><td>二期</td><td>保全操作记录（模块二）+ 平台权益/活动（模块五、七）</td><td>保全业务逻辑复杂，按 PDF 建议后置排布</td></tr>
+  <tr><td>三期</td><td>四大账户、拜访触达、计划书浏览（模块六、八、九）</td><td>行为类数据量大，更适合分析型库承载</td></tr>
+</table>
+<p>以上为初步建议，实际分期需结合 12.1 摸底结果与各主题数据就绪程度动态调整。</p>
+
+<h3>12.4 查询能力升级（长期）</h3>
+<ul>
+  <li>当前 NlToSqlTool 为规则解析，仅支持单表 WHERE 条件；长期引入 <strong>LLM 生成</strong>，支持 JOIN、聚合、子查询、排序/TOP-N 等复杂 nl2sql 查询；</li>
+  <li>支持多轮对话、指代消解与同义词泛化，降低业务侧提问门槛；</li>
+  <li>建设语义层/指标口径管理，保证复杂查询的业务口径一致性。</li>
+</ul>
+
+<h2>13. 涉及文件清单</h2>
+<table>
+  <tr><th>类型</th><th>文件</th></tr>
+  <tr><td>修改</td><td><code>pom.xml</code>、<code>.gitignore</code>、<code>NlToSqlTool.java</code>、<code>NlToSqlToolTest.java</code>、<code>skills/nl-to-sql-converter/SKILL.md</code></td></tr>
+  <tr><td>新增</td><td><code>src/main/resources/nl2sql/schema.sql</code>、<code>MockDataGenerator.java</code>、<code>SqlExecutorTool.java</code>、<code>SqlExecutorToolTest.java</code>、<code>MockDataGeneratorTest.java</code>、<code>data/nl2sql_demo.db</code></td></tr>
+</table>
+
+<div class="footer">本文档由 Kimi Code 生成 · 数据来源：data/提数需求整理.pdf · 验证环境：macOS / Java 17 / Maven / sqlite-jdbc 3.46.1.3</div>
+
+</div>
+</body>
+</html>

@@ -15,8 +15,9 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
 
     public static final String DESCRIPTION = """
             自然语言转SQL查询工具。解析用户输入的自然语言查询条件，识别AND/OR等逻辑关系，
-            将其转换为用户表的查询SQL，并输出WHERE条件部分的抽象语法树(AST)。
+            将其转换为指定数据表的查询SQL，并输出WHERE条件部分的抽象语法树(AST)。
             支持中文字段名映射，如'年龄'映射为'age'，'城市'映射为'city'等。
+            支持的表：users/customer(客户)、policy(保单)、claim(理赔)、benefit_payment(给付)。
             """;
 
     // 逻辑关系词映射
@@ -51,8 +52,11 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
         Map.entry("不是", "!=")
     );
 
-    // 字段名映射（中文 -> 英文）
-    private static final Map<String, String> FIELD_MAPPING = Map.ofEntries(
+    // 默认表（向后兼容：未指定表时按 users 处理）
+    public static final String DEFAULT_TABLE = "users";
+
+    // 用户/客户表字段名映射（中文 -> 英文）
+    private static final Map<String, String> USER_FIELD_MAPPING = Map.ofEntries(
         Map.entry("年龄", "age"),
         Map.entry("岁数", "age"),
         Map.entry("城市", "city"),
@@ -69,7 +73,45 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
         Map.entry("单位", "company"),
         Map.entry("地址", "address"),
         Map.entry("姓名", "name"),
-        Map.entry("名字", "name")
+        Map.entry("名字", "name"),
+        Map.entry("证件号", "id_card")
+    );
+
+    // 按表的字段名映射（表名 -> (中文 -> 英文)），表名即白名单，防止SQL注入
+    private static final Map<String, Map<String, String>> TABLE_FIELD_MAPPINGS = Map.of(
+        "users", USER_FIELD_MAPPING,
+        "customer", USER_FIELD_MAPPING,
+        "policy", Map.ofEntries(
+            Map.entry("保单号", "policy_id"),
+            Map.entry("险种", "insurance_type"),
+            Map.entry("险种类型", "insurance_type"),
+            Map.entry("保费", "premium"),
+            Map.entry("保额", "sum_insured"),
+            Map.entry("缴费年期", "payment_years"),
+            Map.entry("缴费频次", "payment_frequency"),
+            Map.entry("生效日", "start_date"),
+            Map.entry("满期日", "end_date"),
+            Map.entry("状态", "status"),
+            Map.entry("投保人", "policyholder_id"),
+            Map.entry("被保人", "insured_name"),
+            Map.entry("受益人", "beneficiary_name")
+        ),
+        "claim", Map.ofEntries(
+            Map.entry("报案时间", "report_date"),
+            Map.entry("出险类型", "incident_type"),
+            Map.entry("报案金额", "report_amount"),
+            Map.entry("赔付金额", "paid_amount"),
+            Map.entry("赔付日期", "pay_date"),
+            Map.entry("状态", "status"),
+            Map.entry("保单号", "policy_id")
+        ),
+        "benefit_payment", Map.ofEntries(
+            Map.entry("给付类型", "benefit_type"),
+            Map.entry("给付时间", "pay_date"),
+            Map.entry("给付金额", "amount"),
+            Map.entry("领取方式", "receive_method"),
+            Map.entry("保单号", "policy_id")
+        )
     );
 
     // 数值匹配模式
@@ -87,16 +129,24 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
             return new Response(false, "查询条件不能为空", input, null, null, null, null);
         }
 
+        // 表名白名单校验（只能是已注册的表），防止SQL注入
+        String table = request.table() == null ? DEFAULT_TABLE : request.table().trim();
+        Map<String, String> fieldMapping = TABLE_FIELD_MAPPINGS.get(table);
+        if (fieldMapping == null) {
+            return new Response(false, "不支持的表: " + table + "，支持的表: " + TABLE_FIELD_MAPPINGS.keySet(),
+                    input, null, null, null, null);
+        }
+
         try {
             // 第一步：解析自然语言
-            List<QueryCondition> conditions = parseNaturalLanguage(input);
+            List<QueryCondition> conditions = parseNaturalLanguage(input, fieldMapping);
 
             if (conditions.isEmpty()) {
                 return new Response(false, "无法识别查询条件，请提供更明确的描述", input, null, null, null, null);
             }
 
             // 第二步：生成SQL
-            String sql = generateSql(conditions);
+            String sql = generateSql(conditions, table);
 
             // 第三步：生成WHERE条件
             String whereCondition = generateWhereCondition(conditions);
@@ -122,7 +172,7 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
     /**
      * 解析自然语言输入
      */
-    private List<QueryCondition> parseNaturalLanguage(String input) {
+    private List<QueryCondition> parseNaturalLanguage(String input, Map<String, String> fieldMapping) {
         List<QueryCondition> conditions = new ArrayList<>();
         String remaining = input.trim();
 
@@ -141,7 +191,7 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
             }
 
             // 解析单个条件
-            QueryCondition condition = parseSingleCondition(partStr, pendingLogicalOp);
+            QueryCondition condition = parseSingleCondition(partStr, pendingLogicalOp, fieldMapping);
             if (condition != null) {
                 conditions.add(condition);
                 pendingLogicalOp = null; // 重置逻辑运算符
@@ -200,7 +250,7 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
     /**
      * 解析单个条件
      */
-    private QueryCondition parseSingleCondition(String conditionStr, String logicalOp) {
+    private QueryCondition parseSingleCondition(String conditionStr, String logicalOp, Map<String, String> fieldMapping) {
         if (conditionStr.isEmpty()) {
             return null;
         }
@@ -229,7 +279,7 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
         String valuePart = conditionStr.substring(opIndex + operator.length()).trim();
 
         // 映射字段名
-        String fieldName = mapFieldName(fieldPart);
+        String fieldName = mapFieldName(fieldPart, fieldMapping);
         if (fieldName == null) {
             return null;
         }
@@ -241,16 +291,16 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
     }
 
     /**
-     * 映射字段名
+     * 映射字段名（使用当前表的映射）
      */
-    private String mapFieldName(String chineseFieldName) {
+    private String mapFieldName(String chineseFieldName, Map<String, String> fieldMapping) {
         // 直接匹配
-        if (FIELD_MAPPING.containsKey(chineseFieldName)) {
-            return FIELD_MAPPING.get(chineseFieldName);
+        if (fieldMapping.containsKey(chineseFieldName)) {
+            return fieldMapping.get(chineseFieldName);
         }
 
         // 模糊匹配
-        for (Map.Entry<String, String> entry : FIELD_MAPPING.entrySet()) {
+        for (Map.Entry<String, String> entry : fieldMapping.entrySet()) {
             if (chineseFieldName.contains(entry.getKey())) {
                 return entry.getValue();
             }
@@ -294,8 +344,8 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
     /**
      * 生成SQL
      */
-    private String generateSql(List<QueryCondition> conditions) {
-        StringBuilder sql = new StringBuilder("SELECT * FROM users WHERE ");
+    private String generateSql(List<QueryCondition> conditions, String table) {
+        StringBuilder sql = new StringBuilder("SELECT * FROM ").append(table).append(" WHERE ");
         sql.append(generateWhereCondition(conditions));
         return sql.toString();
     }
@@ -347,8 +397,13 @@ public class NlToSqlTool implements Function<NlToSqlTool.Request, NlToSqlTool.Re
 
     /**
      * 请求记录类
+     * table 为目标表名（users/customer/policy/claim/benefit_payment），缺省为 users
      */
-    public record Request(String input) {}
+    public record Request(String input, String table) {
+        public Request(String input) {
+            this(input, DEFAULT_TABLE);
+        }
+    }
 
     /**
      * 响应记录类

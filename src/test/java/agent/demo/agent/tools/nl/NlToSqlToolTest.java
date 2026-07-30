@@ -305,4 +305,78 @@ class NlToSqlToolTest {
         assertEquals("Literal", literalNode.get("type"));
         assertEquals(18L, literalNode.get("value"));
     }
+
+    @Test
+    void testCustomerTable() {
+        NlToSqlTool.Request request = new NlToSqlTool.Request("年龄大于30且性别是男", "customer");
+        NlToSqlTool.Response response = nlToSqlTool.apply(request);
+
+        assertTrue(response.success());
+        assertEquals("SELECT * FROM customer WHERE age > 30 AND gender = '男'", response.generatedSql());
+    }
+
+    @Test
+    void testCustomerIdCardMapping() {
+        NlToSqlTool.Request request = new NlToSqlTool.Request("证件号是110101198001011234", "customer");
+        NlToSqlTool.Response response = nlToSqlTool.apply(request);
+
+        assertTrue(response.success());
+        assertEquals("id_card = 110101198001011234", response.whereCondition());
+    }
+
+    @Test
+    void testPolicyTable() {
+        NlToSqlTool.Request request = new NlToSqlTool.Request("险种类型是重疾险且保费大于10000", "policy");
+        NlToSqlTool.Response response = nlToSqlTool.apply(request);
+
+        assertTrue(response.success());
+        assertEquals("SELECT * FROM policy WHERE insurance_type = '重疾险' AND premium > 10000",
+                response.generatedSql());
+    }
+
+    @Test
+    void testPolicyPaymentFields() {
+        NlToSqlTool.Request request = new NlToSqlTool.Request("缴费年期大于等于10且保额小于1000000", "policy");
+        NlToSqlTool.Response response = nlToSqlTool.apply(request);
+
+        assertTrue(response.success());
+        assertEquals("payment_years >= 10 AND sum_insured < 1000000", response.whereCondition());
+    }
+
+    @Test
+    void testClaimTable() {
+        NlToSqlTool.Request request = new NlToSqlTool.Request("出险类型是意外医疗且赔付金额大于5000", "claim");
+        NlToSqlTool.Response response = nlToSqlTool.apply(request);
+
+        assertTrue(response.success());
+        assertEquals("SELECT * FROM claim WHERE incident_type = '意外医疗' AND paid_amount > 5000",
+                response.generatedSql());
+    }
+
+    @Test
+    void testBenefitPaymentTable() {
+        NlToSqlTool.Request request = new NlToSqlTool.Request("给付类型是教育金", "benefit_payment");
+        NlToSqlTool.Response response = nlToSqlTool.apply(request);
+
+        assertTrue(response.success());
+        assertEquals("SELECT * FROM benefit_payment WHERE benefit_type = '教育金'", response.generatedSql());
+    }
+
+    @Test
+    void testDefaultTableIsUsers() {
+        NlToSqlTool.Request request = new NlToSqlTool.Request("年龄大于30");
+        NlToSqlTool.Response response = nlToSqlTool.apply(request);
+
+        assertTrue(response.success());
+        assertEquals("SELECT * FROM users WHERE age > 30", response.generatedSql());
+    }
+
+    @Test
+    void testUnsupportedTableRejected() {
+        NlToSqlTool.Request request = new NlToSqlTool.Request("年龄大于30", "users; DROP TABLE users");
+        NlToSqlTool.Response response = nlToSqlTool.apply(request);
+
+        assertFalse(response.success());
+        assertTrue(response.message().contains("不支持的表"));
+    }
 }
