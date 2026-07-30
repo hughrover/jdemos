@@ -21,6 +21,7 @@ import agent.demo.agent.tools.PythonTool;
 import agent.demo.agent.tools.UserInfoTool;
 import agent.demo.agent.tools.tencent.TencentWebSearchTool;
 import agent.demo.agent.tools.sql.SqlAstTool;
+import agent.demo.agent.tools.sql.SqlExecutorTool;
 import agent.demo.agent.tools.nl.NlToSqlTool;
 import com.alibaba.cloud.ai.graph.agent.ReactAgent;
 import com.alibaba.cloud.ai.graph.agent.hook.shelltool.ShellToolAgentHook;
@@ -64,6 +65,7 @@ public class ChatbotAgent {
 			ToolCallback tencentWebSearch,
 			ToolCallback sqlAstParser,
 			ToolCallback nlToSqlConverter,
+			ToolCallback sqlExecutor,
 			SkillRegistry skillRegistry,
 			MemorySaver memorySaver) {
 
@@ -90,7 +92,8 @@ public class ChatbotAgent {
 						searchUsers,
 						tencentWebSearch,
 						sqlAstParser,
-						nlToSqlConverter
+						nlToSqlConverter,
+						sqlExecutor
 				)
 				.build();
 	}
@@ -179,6 +182,16 @@ public class ChatbotAgent {
 		return FunctionToolCallback.builder("nl_to_sql_converter", nlToSqlTool)
 				.description("自然语言转SQL查询工具。解析用户输入的自然语言查询条件，识别AND/OR等逻辑关系，将其转换为用户表的查询SQL，并输出WHERE条件部分的JSON格式逻辑树。支持中文字段名映射，如'年龄'映射为'age'，'城市'映射为'city'等。")
 				.inputType(NlToSqlTool.Request.class)
+				.build();
+	}
+
+	// Tool: sql_executor
+	@Bean
+	public ToolCallback sqlExecutor() {
+		SqlExecutorTool sqlExecutorTool = new SqlExecutorTool();
+		return FunctionToolCallback.builder("sql_executor", sqlExecutorTool)
+				.description("SQL执行工具。在SQLite数据库（默认 data/nl2sql_demo.db，含 customer/policy/claim/benefit_payment 四张表）上执行SELECT查询并返回结果。仅允许单条SELECT语句，支持JOIN/聚合等复杂查询；结果最多返回50行，phone/id_card/email等敏感字段自动脱敏。")
+				.inputType(SqlExecutorTool.Request.class)
 				.build();
 	}
 }

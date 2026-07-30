@@ -1,22 +1,26 @@
 package agent.demo.userinfo.loader;
 
+import agent.demo.nl2sql.MockDataGenerator;
 import agent.demo.userinfo.model.UserInfo;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
-import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * 客户数据加载器
- * 负责从文件中读取客户信息并加载到内存
+ * 负责从 SQLite 演示库（data/nl2sql_demo.db）的 customer 表读取客户信息并加载到内存。
+ * 库文件不存在时先调用 MockDataGenerator 生成（JSON 仅作为一次性建库种子，非运行时数据源）。
  */
 public class CustomerDataLoader {
 
-    private static final String DATA_FILE_PATH = "data/customers.json";
+    private static final String DB_PATH = MockDataGenerator.DEFAULT_DB_PATH;
 
     private List<UserInfo> customers;
 
@@ -24,27 +28,39 @@ public class CustomerDataLoader {
      * 加载客户数据
      */
     public void load() throws IOException {
-        ObjectMapper objectMapper = new ObjectMapper();
-
-        // 尝试从文件系统加载
-        File file = new File(DATA_FILE_PATH);
-        if (file.exists()) {
-            customers = objectMapper.readValue(file, new TypeReference<List<UserInfo>>() {});
-            return;
+        Path dbPath = Path.of(DB_PATH);
+        if (!Files.exists(dbPath)) {
+            System.out.println("SQLite 演示库不存在，正在生成: " + DB_PATH);
+            try {
+                MockDataGenerator.generate(dbPath);
+            } catch (Exception e) {
+                throw new IOException("生成 SQLite 演示库失败: " + e.getMessage(), e);
+            }
         }
 
-        // 尝试从classpath加载
-        InputStream inputStream = getClass().getClassLoader().getResourceAsStream(DATA_FILE_PATH);
-        if (inputStream != null) {
-            customers = objectMapper.readValue(inputStream, new TypeReference<List<UserInfo>>() {});
-            inputStream.close();
-            return;
+        List<UserInfo> result = new ArrayList<>();
+        String sql = "SELECT id, name, age, gender, phone, email, address, occupation, company FROM customer";
+        try (Connection conn = DriverManager.getConnection("jdbc:sqlite:" + dbPath);
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                UserInfo user = new UserInfo();
+                user.setId(rs.getLong("id"));
+                user.setName(rs.getString("name"));
+                user.setAge(rs.getInt("age"));
+                user.setGender(rs.getString("gender"));
+                user.setPhone(rs.getString("phone"));
+                user.setEmail(rs.getString("email"));
+                user.setAddress(rs.getString("address"));
+                // customer 表的 occupation 列对应用户模型的 position 字段
+                user.setPosition(rs.getString("occupation"));
+                user.setCompany(rs.getString("company"));
+                result.add(user);
+            }
+        } catch (Exception e) {
+            throw new IOException("从 SQLite 加载客户数据失败: " + e.getMessage(), e);
         }
-
-        // 如果文件不存在，生成数据
-        System.out.println("数据文件不存在，正在生成...");
-        CustomerDataFileGenerator.generateDataFile(1000);
-        customers = objectMapper.readValue(new File(DATA_FILE_PATH), new TypeReference<List<UserInfo>>() {});
+        customers = result;
     }
 
     /**
