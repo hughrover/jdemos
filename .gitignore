@@ -44,5 +44,11 @@ build/
 ### OpenSpec ###
 openspec/
 
+### Kimi Code ###
+.kimi-code/
+
+### Spec-kit ###
+.specify/
+
 ### nl2sql demo database ###
 data/nl2sql_demo.db
