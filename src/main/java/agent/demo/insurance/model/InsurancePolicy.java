@@ -18,7 +18,7 @@ public class InsurancePolicy {
     private String policyId;
 
     /**
-     * 投保人ID（关联customers.json中的用户）
+     * 投保人ID（关联 customer 表的客户）
      */
     private Long policyholderId;
 

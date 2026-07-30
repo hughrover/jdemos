@@ -1,5 +1,6 @@
 package agent.demo.userinfo;
 
+import agent.demo.userinfo.matcher.PinyinMatcher;
 import agent.demo.userinfo.model.UserInfo;
 import agent.demo.userinfo.service.UserInfoService;
 import agent.demo.userinfo.service.UserInfoServiceImpl;
@@ -44,23 +45,26 @@ class UserInfoServiceTest {
 
     @Test
     void testSmartSearch() {
-        // 测试智能搜索
-        List<UserInfo> results = userInfoService.smartSearch("陶国军");
+        // 测试智能搜索（数据驱动：取库中第一个客户，避免依赖具体姓名）
+        String name = userInfoService.getAllCustomers().get(0).getName();
+        List<UserInfo> results = userInfoService.smartSearch(name);
         assertFalse(results.isEmpty());
-        assertEquals("陶国军", results.get(0).getName());
+        assertTrue(results.stream().anyMatch(u -> u.getName().equals(name)));
     }
 
     @Test
     void testSmartSearchByPinyin() {
         // 测试拼音搜索
-        List<UserInfo> results = userInfoService.smartSearch("taoguojun");
+        String name = userInfoService.getAllCustomers().get(0).getName();
+        List<UserInfo> results = userInfoService.smartSearch(PinyinMatcher.getPinyin(name));
         assertFalse(results.isEmpty());
     }
 
     @Test
     void testSmartSearchByInitial() {
         // 测试首字母搜索
-        List<UserInfo> results = userInfoService.smartSearch("tgj");
+        String name = userInfoService.getAllCustomers().get(0).getName();
+        List<UserInfo> results = userInfoService.smartSearch(PinyinMatcher.getPinyinInitial(name));
         assertFalse(results.isEmpty());
     }
 
@@ -73,9 +77,10 @@ class UserInfoServiceTest {
     @Test
     void testSearchByNameFuzzy() {
         // 测试模糊姓名搜索
-        List<UserInfo> results = userInfoService.searchByNameFuzzy("陶");
+        String keyword = userInfoService.getAllCustomers().get(0).getName().substring(0, 1);
+        List<UserInfo> results = userInfoService.searchByNameFuzzy(keyword);
         assertFalse(results.isEmpty());
-        assertTrue(results.stream().allMatch(u -> u.getName().contains("陶")));
+        assertTrue(results.stream().allMatch(u -> u.getName().contains(keyword)));
     }
 
     @Test

@@ -13,8 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * MockDataGenerator单元测试。
- * 依赖 data/customers.json 与 data/insurance_policies.json 的相对路径，
- * 需在项目根目录下运行（Maven surefire 默认工作目录即项目根）。
+ * 数据全程序化生成（固定种子），不依赖任何外部数据文件。
  */
 class MockDataGeneratorTest {
 

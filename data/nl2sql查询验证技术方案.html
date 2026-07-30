@@ -96,7 +96,7 @@
   <tr><th>层</th><th>组件</th><th>职责</th></tr>
   <tr><td>技能层</td><td><code>skills/nl-to-sql-converter/SKILL.md</code></td><td>定义触发词、操作流程、按表字段映射与报告模板，指导 Agent 调用工具</td></tr>
   <tr><td>工具层</td><td><code>NlToSqlTool</code><br><code>SqlAstTool</code><br><code>SqlExecutorTool</code></td><td>自然语言 → SQL + AST（逻辑树）；SQL 安全校验 + JDBC 执行 + 敏感字段脱敏</td></tr>
-  <tr><td>数据层</td><td><code>schema.sql</code><br><code>MockDataGenerator</code><br><code>data/nl2sql_demo.db</code></td><td>4 张核心表 DDL；JSON 种子 + 固定种子随机 mock 灌库；SQLite 库文件</td></tr>
+  <tr><td>数据层</td><td><code>schema.sql</code><br><code>MockDataGenerator</code><br><code>data/nl2sql_demo.db</code></td><td>4 张核心表 DDL；全程序化固定种子随机 mock 灌库；SQLite 库文件</td></tr>
 </table>
 
 <h2>3. 数据模型（按 PDF 核心子集设计）</h2>
@@ -144,12 +144,12 @@
 <h2>4. Mock 数据方案</h2>
 <p><code>agent.demo.nl2sql.MockDataGenerator</code>（含 main 方法，可独立运行），全部随机数使用固定种子 <code>Random(42)</code>，保证结果可重复：</p>
 <ul>
-  <li><strong>customer</strong>：全量导入 <code>data/customers.json</code>（1000 条），程序补生成 18 位 mock 证件号；</li>
-  <li><strong>policy</strong>：全量导入 <code>data/insurance_policies.json</code>（2023 条），补生成缴费年期（5/10/15/20/30）、缴费频次、受益人；</li>
+  <li><strong>customer</strong>：程序化生成 1000 条客户（中文姓名、年龄、性别、手机号、拼音邮箱、地址、职业、单位），并生成 18 位 mock 证件号，不依赖外部数据文件；</li>
+  <li><strong>policy</strong>：程序化生成 2023 条保单，随机分配投保人（关联 customer.id）、险种（10 类）、保费/保额、缴费年期（5/10/15/20/30）、缴费频次、被保人/受益人；</li>
   <li><strong>claim</strong>：约 30% 保单生成 1-3 条理赔，金额与保额关联，已赔付案件才有赔付日期；</li>
-  <li><strong>benefit_payment</strong>：对险种含"年金/教育"的保单生成 1-5 条给付记录。</li>
+  <li><strong>benefit_payment</strong>：对险种含"年金/教育/养老"的保单生成 1-5 条给付记录。</li>
 </ul>
-<p>当前库实测行数：customer = 1000、policy = 2023、claim = 1178、benefit_payment = 578，外键孤儿记录 = 0。</p>
+<p>当前库实测行数：customer = 1000、policy = 2023、claim = 1307、benefit_payment = 1138，外键孤儿记录 = 0。</p>
 
 <h2>5. 核心组件设计</h2>
 
@@ -222,7 +222,7 @@ java -cp "target/classes:$(mvn -q dependency:build-classpath -Dmdep.outputFile=/
   <tr><td>四、生存金/年金给付</td><td><span class="tag tag-ok">覆盖</span></td><td>给付类型/时间/金额/方式齐全</td></tr>
   <tr><td>五~九（权益/账户/活动/拜访/计划书）</td><td><span class="tag tag-no">未覆盖</span></td><td>留待后续迭代</td></tr>
 </table>
-<div class="info">ℹ️ 种子 JSON 中险种为"教育保险/财产保险"等 10 类，无 PDF 示例中的"重疾险"，查询时需按实际险种名提问。</div>
+<div class="info">ℹ️ 库中险种为"教育保险/财产保险"等 10 类，无 PDF 示例中的"重疾险"，查询时需按实际险种名提问。</div>
 
 <h2>9. 能力边界</h2>
 <p>当前方案是<strong>规则解析版 nl2sql 验证原型</strong>，对话与查询能力有明确边界，使用前应知悉：</p>

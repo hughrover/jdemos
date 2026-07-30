@@ -1,5 +1,5 @@
 -- nl2sql 端到端验证用 SQLite 库表结构
--- 数据由 agent.demo.nl2sql.MockDataGenerator 生成（JSON 种子 + 程序 mock）
+-- 数据由 agent.demo.nl2sql.MockDataGenerator 全程序化生成（固定种子随机 mock）
 
 CREATE TABLE customer (
     id          INTEGER PRIMARY KEY,
