@@ -232,7 +232,6 @@ java -cp "target/classes:$(mvn -q dependency:build-classpath -Dmdep.outputFile=/
 <ul>
   <li><strong>单表中文条件查询</strong>：对 4 张已注册表（customer / policy / claim / benefit_payment），用中文描述筛选条件，如"查询险种类型是教育保险且保费大于30000的保单"、"出险类型是重疾或者意外医疗的理赔记录"；</li>
   <li><strong>比较与逻辑组合</strong>：等于/不等于、大于/小于/至少/不超过等比较词，以及"且/并且/和"（AND）、"或/或者"（OR）的多条件组合；</li>
-  <li><strong>中文字段口语映射</strong>：手机/电话→phone、证件号→id_card、赔付金额→paid_amount 等，无需记英文字段名；</li>
   <li><strong>安全执行与合规输出</strong>：仅允许单条 SELECT，拒绝一切写操作与多语句；结果中手机号、证件号、邮箱自动脱敏，超过 50 行自动截断；</li>
   <li><strong>可视化校验</strong>：每次生成同时输出 WHERE 条件与 AST 逻辑树，便于人工核对语义是否正确；</li>
   <li><strong>跨表关联查询（JOIN）</strong>：多主题数据以<strong>"人"（customer）和"单"（policy）为双枢纽</strong>关联——一个客户可持有多张保单（<code>customer.id = policy.policyholder_id</code>，1 : N），一张保单可发生多次理赔（<code>policy.policy_id = claim.policy_id</code>，1 : N）、多笔生存金/年金给付（<code>policy.policy_id = benefit_payment.policy_id</code>，1 : N）。即<strong>所有业务表都挂在 policy 上，policy 再挂回 customer</strong>，任意主题最多两跳即可回到客户维度。例如"某客户的全部赔付明细"：
@@ -246,8 +245,6 @@ WHERE c.name = '张三' AND cl.status = '已赔付';</code></pre>
 
 <h3>9.2 不能做到 <span class="tag tag-no">暂不支持</span></h3>
 <ul>
-  <li><strong>多轮对话与指代消解</strong>：如追问"那他的理赔呢？"——每轮提问需完整表述条件并指定目标表，不支持上下文承接；</li>
-  <li><strong>模糊语义与同义泛化</strong>：如"小孩的教育金"≈"教育保险"、"赔了的案子"≈"已赔付"——需按映射表中登记的中文词提问，未登记的近义词无法识别；</li>
   <li><strong>低延迟响应</strong>：中间 SQL 与 AST 依赖 LLM 生成，叠加多轮工具调用，端到端耗时常达数秒至数十秒，且随问题复杂度波动，无法保证稳定的响应时间；</li>
   <li><strong>与标签找客户的混合使用</strong>：已做集合查询优化的"标签找客户"能力与本技能暂无法混合编排——如"找有某标签、且名下有重疾险保单、且近一年有过理赔的客户"这类"标签圈人 + 业务数据条件"的跨能力组合查询暂不支持，两类能力目前只能分别独立使用。</li>
 </ul>
@@ -256,8 +253,8 @@ WHERE c.name = '张三' AND cl.status = '已赔付';</code></pre>
 <ul>
   <li><strong>主题分散、九类数据横跨多个业务场景</strong>：九类找客户数据需求散落在客户、投保保单、保全、理赔、生存金给付、权益、账户、活动、拜访等不同业务域，各自归属不同上游系统，数据口径、更新频率、枚举字典（险种类型、案件状态、保全类型等）均不一致，整合成本高；</li>
   <li><strong>数据底表尚未 ready（最大风险）</strong>：本次验证用的 4 张表是<strong>按 PDF 核心子集自行设计的 mock 结构，并非真实底表</strong>。真实底表的字段命名、编码规范、主外键设计均未确认，现有 schema、字段映射和 mock 数据在接入真实库时大概率需要返工；</li>
-  <li><strong>真实环境数据量大，复杂操作耗时进一步增长</strong>：mock 库仅数千行，而真实环境数据表数据量大（千万级甚至更高），JOIN、聚合等复杂操作的执行耗时会在 LLM 生成耗时的基础上进一步放大，端到端响应可能更慢，需在建库选型、索引设计与查询改写层面提前考虑；</li>
   <li><strong>枚举口径待对齐</strong>：mock 库险种为"教育保险/财产保险"等 10 类，与 PDF 示例的"重疾险"等口径不同；案件状态、给付类型同理。口径不一致会直接导致自然语言条件匹配不上数据；</li>
+  <li><strong>真实环境数据量大，复杂操作耗时进一步增长</strong>：mock 库仅数千行，而真实环境数据表数据量大（千万级甚至更高），JOIN、聚合等复杂操作的执行耗时会在 LLM 生成耗时的基础上进一步放大，端到端响应可能更慢，需在建库选型、索引设计与查询改写层面提前考虑；</li>
   <li><strong>LLM 生成耗时长且存在不确定性</strong>：复杂查询的中间 SQL 与 AST 语法树由 LLM 生成，单次推理数秒至数十秒，多轮工具调用叠加后耗时更长，直接影响使用体验；同时 LLM 生成的 SQL 可能存在语义偏差甚至幻觉（编造字段名、枚举值），必须依靠 AST 输出与执行层安全校验兜底。生产化时还需补充超时控制、失败重试、结果缓存、流式输出等工程手段缓解耗时问题。</li>
 </ul>
 
@@ -289,8 +286,6 @@ WHERE c.name = '张三' AND cl.status = '已赔付';</code></pre>
 
 <h3>11.4 查询能力升级（长期）</h3>
 <ul>
-  <li>当前 NlToSqlTool 为规则解析，仅支持单表 WHERE 条件；长期引入 <strong>LLM 生成</strong>，支持 JOIN、聚合、子查询、排序/TOP-N 等复杂 nl2sql 查询；</li>
-  <li>支持多轮对话、指代消解与同义词泛化，降低业务侧提问门槛；</li>
   <li>建设语义层/指标口径管理，保证复杂查询的业务口径一致性。</li>
   <li>支持与"标签找客户"能力融合：打通"标签圈人 + 业务数据条件"的混合查询（如"找有某标签、且名下有重疾险保单的客户"），与已做集合查询优化的标签找客户能力协同编排。</li>
 </ul>
