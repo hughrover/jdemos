@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>保险客户数据 nl2sql 查询验证技术方案</title>
+<title>找客户数据技术方案验证</title>
 <style>
   :root {
     --primary: #1a56db;
@@ -54,11 +54,11 @@
 <body>
 <div class="container">
 
-<h1>保险客户数据 nl2sql 查询验证技术方案</h1>
+<h1>找客户数据技术方案验证</h1>
 <div class="meta">版本 v1.0 &nbsp;|&nbsp; 项目 jdemos &nbsp;|&nbsp; 更新日期 2026-07-30 &nbsp;|&nbsp; 状态：已完成并验证</div>
 
-<h2>0. 提数需求清单（来源：data/提数需求整理.pdf）</h2>
-<div class="note">⚠️ PDF 原文要求：姓名、证件号、手机号、邮箱等为<strong>个人敏感信息</strong>，提数及使用过程需按个人信息保护要求做脱敏/加密处理。</div>
+<h2>0. 找客户数据需求清单（来源：data/提数需求整理.pdf）</h2>
+<div class="note">⚠️ PDF 原文要求：姓名、证件号、手机号、邮箱等为<strong>个人敏感信息</strong>，找客户数据及使用过程中需按个人信息保护要求做脱敏/加密处理。</div>
 <p style="font-size:13px;color:var(--muted);margin:8px 0 0">图例：<span class="f-sens">红色 = 敏感字段</span>（需脱敏/加密）&nbsp;·&nbsp;<span class="f-cov">绿色 = 本次验证已覆盖字段</span>&nbsp;·&nbsp;<span class="f-sens f-cov">红字绿下划线 = 敏感且已覆盖</span></p>
 <table>
   <tr><th>序号</th><th>所属模块</th><th>数据项</th><th>核心字段 / 内容</th><th>说明 / 示例</th></tr>
@@ -81,7 +81,7 @@
 </table>
 
 <h2>1. 背景与目标</h2>
-<p>根据《客户数据提数需求清单》（data/提数需求整理.pdf），业务侧需要覆盖投保保单、保全、理赔、生存金给付等 9 大模块的客户数据提取能力。本方案在不依赖外部数据库服务的前提下，验证 <strong>nl2sql（自然语言转 SQL）技能</strong>的端到端可行性：</p>
+<p>根据《找客户数据需求清单》（data/提数需求整理.pdf），业务侧需要覆盖投保保单、保全、理赔、生存金给付等 9 大模块的找客户数据能力。本方案在不依赖外部数据库服务的前提下，验证 <strong>nl2sql（自然语言转 SQL）技能</strong>的端到端可行性：</p>
 <div class="flow">
   <span class="step">中文自然语言查询</span><span class="arrow">→</span>
   <span class="step">NlToSqlTool 解析生成 SQL + AST</span><span class="arrow">→</span>
@@ -90,6 +90,7 @@
   <span class="step">脱敏结果返回</span>
 </div>
 <p>选型说明：SQLite 为嵌入式无服务数据库，整个库为单个文件，无需账号体系与服务进程，零配置即可集成进 Java 工程，非常适合本验证场景。</p>
+<div class="note">⚠️ <strong>性能须知</strong>：本方案的端到端链路依赖 <strong>LLM（Agent）</strong>完成意图理解、工具编排，以及<strong>中间 SQL 与 AST 语法树的生成和核对</strong>——尤其是 JOIN、聚合等复杂查询，SQL 完全由 LLM 现场生成。LLM 单次推理通常需数秒至数十秒，多轮工具调用耗时还会叠加，<strong>整体响应可能很慢</strong>，不适合对实时性要求高的交互场景。规则版 NlToSqlTool / SqlAstTool 本身为毫秒级，耗时几乎全部来自 LLM 环节。</div>
 
 <h2>2. 总体架构</h2>
 <table>
@@ -213,7 +214,7 @@ java -cp "target/classes:$(mvn -q dependency:build-classpath -Dmdep.outputFile=/
 </table>
 <div class="note">⚠️ 全量 <code>mvn test</code> 中 ResponseTrackerTest（dedup 包）存在 3 个<strong>既有失败</strong>，已通过 stash 对照实验确认与本次改动无关，建议另行排查。</div>
 
-<h2>8. PDF 需求覆盖情况</h2>
+<h2>8. 找客户数据需求覆盖情况</h2>
 <table>
   <tr><th>PDF 模块</th><th>覆盖状态</th><th>说明</th></tr>
   <tr><td>一、投保保单全量信息</td><td><span class="tag tag-part">部分覆盖</span></td><td>保单要素/缴费规则/基本保额已覆盖；缺银行卡后4位、已交期数、分项赔付保额（重疾/轻症/中症/身故）</td></tr>
@@ -234,83 +235,67 @@ java -cp "target/classes:$(mvn -q dependency:build-classpath -Dmdep.outputFile=/
   <li><strong>中文字段口语映射</strong>：手机/电话→phone、证件号→id_card、赔付金额→paid_amount 等，无需记英文字段名；</li>
   <li><strong>安全执行与合规输出</strong>：仅允许单条 SELECT，拒绝一切写操作与多语句；结果中手机号、证件号、邮箱自动脱敏，超过 50 行自动截断；</li>
   <li><strong>可视化校验</strong>：每次生成同时输出 WHERE 条件与 AST 逻辑树，便于人工核对语义是否正确；</li>
-  <li><strong>复杂 SQL 代执行</strong>：JOIN、GROUP BY 等复杂语句虽不能从自然语言生成，但由人工或上层 Agent 写好后，可交给 SqlExecutorTool 安全执行（执行层不限制 JOIN/聚合）。</li>
-</ul>
-
-<h3>9.2 不能做到 <span class="tag tag-no">暂不支持</span></h3>
-<ul>
-  <li><strong>跨表/聚合类自然语言查询</strong>：如"每个客户名下有几张保单"、"赔付率最高的险种是哪个"、"查张三的所有保单和理赔"——涉及 JOIN、GROUP BY、子查询，规则解析无法生成，只能人工写 SQL 后代执行；</li>
-  <li><strong>多轮对话与指代消解</strong>：如追问"那他的理赔呢？"——每轮提问需完整表述条件并指定目标表，不支持上下文承接；</li>
-  <li><strong>模糊语义与同义泛化</strong>：如"小孩的教育金"≈"教育保险"、"赔了的案子"≈"已赔付"——需按映射表中登记的中文词提问，未登记的近义词无法识别；</li>
-  <li><strong>未建表主题</strong>：保全记录、权益、账户、活动、拜访、计划书（PDF 模块二、五~九）尚无表结构，相关提问会被表名白名单直接拒绝；</li>
-  <li><strong>排序/分页/TOP-N</strong>：结果固定返回前 50 行，不支持"按保费从高到低取前 10"这类自然语言表达；</li>
-  <li><strong>细粒度权限控制</strong>：SQLite 无账号体系，脱敏为全局固定规则，无法按角色区分可见范围。</li>
-</ul>
-
-<h2>10. 多主题数据如何关联（JOIN）</h2>
-<p>PDF 中不同主题的数据散落在多张表，关联设计以<strong>"人"（customer）和"单"（policy）为双枢纽</strong>：</p>
-<table>
-  <tr><th>关联关系</th><th>关联键</th><th>说明</th></tr>
-  <tr><td>customer → policy</td><td><code>customer.id = policy.policyholder_id</code></td><td>一个客户（投保人）可持有多张保单，1 : N</td></tr>
-  <tr><td>policy → claim</td><td><code>policy.policy_id = claim.policy_id</code></td><td>一张保单可发生多次理赔，1 : N</td></tr>
-  <tr><td>policy → benefit_payment</td><td><code>policy.policy_id = benefit_payment.policy_id</code></td><td>一张保单可有多笔生存金/年金给付，1 : N</td></tr>
-</table>
-<p>即：<strong>所有业务表都挂在 policy 上，policy 再挂回 customer</strong>。任意主题都能通过最多两跳回到客户维度，例如"某客户的全部赔付明细"：</p>
-<pre><code>SELECT c.name, p.policy_id, p.insurance_type, cl.incident_type, cl.paid_amount, cl.pay_date
+  <li><strong>跨表关联查询（JOIN）</strong>：多主题数据以<strong>"人"（customer）和"单"（policy）为双枢纽</strong>关联——一个客户可持有多张保单（<code>customer.id = policy.policyholder_id</code>，1 : N），一张保单可发生多次理赔（<code>policy.policy_id = claim.policy_id</code>，1 : N）、多笔生存金/年金给付（<code>policy.policy_id = benefit_payment.policy_id</code>，1 : N）。即<strong>所有业务表都挂在 policy 上，policy 再挂回 customer</strong>，任意主题最多两跳即可回到客户维度。例如"某客户的全部赔付明细"：
+    <pre><code>SELECT c.name, p.policy_id, p.insurance_type, cl.incident_type, cl.paid_amount, cl.pay_date
 FROM customer c
 JOIN policy p  ON p.policyholder_id = c.id
 JOIN claim  cl ON cl.policy_id      = p.policy_id
 WHERE c.name = '张三' AND cl.status = '已赔付';</code></pre>
-<div class="note">⚠️ 两点现状说明：
-  <ul style="margin:6px 0 0">
-    <li>mock 库中 policy 的<strong>被保人、受益人目前存的是姓名文本</strong>（简化处理），真实库中应是被保人/受益人的客户 ID 外键，届时可与 customer 再各加一条 JOIN 边，形成"一单多人"的完整关系网；</li>
-    <li>当前规则版 NlToSqlTool <strong>只生成单表 SQL</strong>，跨主题查询现阶段走"人工/Agent 写 JOIN → SqlExecutorTool 执行"的路径；让自然语言直接生成 JOIN，是引入 LLM 生成后的中期目标（见后续规划）。</li>
-  </ul>
-</div>
-
-<h2>11. 难点与风险</h2>
-<ul>
-  <li><strong>主题分散、九类数据横跨多个业务场景</strong>：PDF 的九类需求散落在客户、投保保单、保全、理赔、生存金给付、权益、账户、活动、拜访等不同业务域，各自归属不同上游系统，数据口径、更新频率、枚举字典（险种类型、案件状态、保全类型等）均不一致，整合成本高；</li>
-  <li><strong>数据底表尚未 ready（最大风险）</strong>：本次验证用的 4 张表是<strong>按 PDF 核心子集自行设计的 mock 结构，并非真实底表</strong>。真实底表的字段命名、编码规范、主外键设计均未确认，现有 schema、字段映射和 mock 数据在接入真实库时大概率需要返工；</li>
-  <li><strong>JOIN 路径未经验证</strong>：真实库中客户—保单—理赔的关联可能并非直接外键，而是经过产品、险种、机构等中间表，关联键也可能是一单多人的客户角色表。第 10 节描述的双枢纽模型需在真实底表就绪后重新核对；</li>
-  <li><strong>枚举口径待对齐</strong>：mock 库险种为"教育保险/财产保险"等 10 类，与 PDF 示例的"重疾险"等口径不同；案件状态、给付类型同理。口径不一致会直接导致自然语言条件匹配不上数据；</li>
-  <li><strong>合规方案需在真实库上重做</strong>：当前脱敏是执行层固定规则，真实场景需结合行列级权限、按角色脱敏，这依赖带账号体系的数据库（MySQL/PostgreSQL），SQLite 验证环境覆盖不到。</li>
+    这类 JOIN、GROUP BY、子查询语句由 LLM（Agent）生成后交 SqlExecutorTool 安全执行，执行层不限制 JOIN/聚合。两点现状说明：mock 库中 policy 的<strong>被保人、受益人目前存的是姓名文本</strong>（简化处理），真实库中应是被保人/受益人的客户 ID 外键，届时可与 customer 再各加一条 JOIN 边，形成"一单多人"的完整关系网；由 LLM 生成 JOIN SQL 耗时较长（见 9.2 低延迟响应限制）。</li>
 </ul>
 
-<h2>12. 后续规划</h2>
-<p>本次技术验证<strong>仅选取 4 张表</strong>（customer / policy / claim / benefit_payment）验证了 nl2sql 链路的端到端可行性，并未、也不需要一次性补齐 PDF 全部九大模块的表结构。要真正在生产环境支撑该提数需求，后续工作重点不是"补表"，而是<strong>摸清真实数据家底、分期接入、逐步升级查询能力</strong>：</p>
+<h3>9.2 不能做到 <span class="tag tag-no">暂不支持</span></h3>
+<ul>
+  <li><strong>多轮对话与指代消解</strong>：如追问"那他的理赔呢？"——每轮提问需完整表述条件并指定目标表，不支持上下文承接；</li>
+  <li><strong>模糊语义与同义泛化</strong>：如"小孩的教育金"≈"教育保险"、"赔了的案子"≈"已赔付"——需按映射表中登记的中文词提问，未登记的近义词无法识别；</li>
+  <li><strong>低延迟响应</strong>：中间 SQL 与 AST 依赖 LLM 生成，叠加多轮工具调用，端到端耗时常达数秒至数十秒，且随问题复杂度波动，无法保证稳定的响应时间；</li>
+  <li><strong>与标签找客户的混合使用</strong>：已做集合查询优化的"标签找客户"能力与本技能暂无法混合编排——如"找有某标签、且名下有重疾险保单、且近一年有过理赔的客户"这类"标签圈人 + 业务数据条件"的跨能力组合查询暂不支持，两类能力目前只能分别独立使用。</li>
+</ul>
 
-<h3>12.1 数据摸底与治理（前置工作）</h3>
+<h2>10. 难点与风险</h2>
+<ul>
+  <li><strong>主题分散、九类数据横跨多个业务场景</strong>：九类找客户数据需求散落在客户、投保保单、保全、理赔、生存金给付、权益、账户、活动、拜访等不同业务域，各自归属不同上游系统，数据口径、更新频率、枚举字典（险种类型、案件状态、保全类型等）均不一致，整合成本高；</li>
+  <li><strong>数据底表尚未 ready（最大风险）</strong>：本次验证用的 4 张表是<strong>按 PDF 核心子集自行设计的 mock 结构，并非真实底表</strong>。真实底表的字段命名、编码规范、主外键设计均未确认，现有 schema、字段映射和 mock 数据在接入真实库时大概率需要返工；</li>
+  <li><strong>真实环境数据量大，复杂操作耗时进一步增长</strong>：mock 库仅数千行，而真实环境数据表数据量大（千万级甚至更高），JOIN、聚合等复杂操作的执行耗时会在 LLM 生成耗时的基础上进一步放大，端到端响应可能更慢，需在建库选型、索引设计与查询改写层面提前考虑；</li>
+  <li><strong>枚举口径待对齐</strong>：mock 库险种为"教育保险/财产保险"等 10 类，与 PDF 示例的"重疾险"等口径不同；案件状态、给付类型同理。口径不一致会直接导致自然语言条件匹配不上数据；</li>
+  <li><strong>LLM 生成耗时长且存在不确定性</strong>：复杂查询的中间 SQL 与 AST 语法树由 LLM 生成，单次推理数秒至数十秒，多轮工具调用叠加后耗时更长，直接影响使用体验；同时 LLM 生成的 SQL 可能存在语义偏差甚至幻觉（编造字段名、枚举值），必须依靠 AST 输出与执行层安全校验兜底。生产化时还需补充超时控制、失败重试、结果缓存、流式输出等工程手段缓解耗时问题。</li>
+</ul>
+
+<h2>11. 后续规划</h2>
+<p>本次技术验证<strong>仅选取 4 张表</strong>（customer / policy / claim / benefit_payment）验证了 nl2sql 链路的端到端可行性，并未、也不需要一次性补齐全部九大模块的表结构。要真正在生产环境支撑该找客户数据需求，后续工作重点不是"补表"，而是<strong>摸清真实数据家底、分期接入、逐步升级查询能力</strong>：</p>
+
+<h3>11.1 数据摸底与治理（前置工作）</h3>
 <ul>
   <li><strong>梳理分布与存储</strong>：理清九大模块数据在真实离线数仓中的分布——各主题归属哪些上游业务系统、存储在数仓哪一层、表粒度与主外键设计如何，明确数据负责人与口径；</li>
   <li><strong>评估清洗需求</strong>：核对各主题数据质量，判断是否需要清洗、加工与口径统一（险种类型、案件状态、给付类型等枚举字典对齐），产出可供查询的标准化主题表/宽表；</li>
   <li><strong>敏感数据合规盘点</strong>：姓名、证件号、手机号、邮箱、住址、银行卡等敏感字段在数仓中的存储形态（明文/加密），以及脱敏与权限管控要求。</li>
 </ul>
 
-<h3>12.2 数据回流与线上承载</h3>
+<h3>11.2 数据回流与线上承载</h3>
 <ul>
   <li><strong>承载选型</strong>：评估清洗后的数据回流到线上<strong>分析型数据库</strong>（适合多维聚合、行为类大数据量分析）还是<strong>关系型数据库</strong>（适合保单/理赔明细点查），或两者结合按主题分流；</li>
   <li><strong>回流链路</strong>：明确离线数仓 → 线上库的同步链路、更新频率（T+1 / 准实时）与一致性保障；</li>
   <li><strong>合规落地</strong>：在带账号体系的线上库上落地行列级权限与按角色脱敏（SQLite 验证环境无账号体系，覆盖不到该能力）。</li>
 </ul>
 
-<h3>12.3 分期支持路线（建议）</h3>
+<h3>11.3 分期支持路线（建议）</h3>
 <table>
   <tr><th>阶段</th><th>覆盖主题</th><th>说明</th></tr>
   <tr><td>一期</td><td>保单、理赔、生存金/年金给付（本次验证已覆盖主题）</td><td>用真实底表替换 mock 结构，优先支撑高频明细查询</td></tr>
   <tr><td>二期</td><td>保全操作记录（模块二）+ 平台权益/活动（模块五、七）</td><td>保全业务逻辑复杂，按 PDF 建议后置排布</td></tr>
   <tr><td>三期</td><td>四大账户、拜访触达、计划书浏览（模块六、八、九）</td><td>行为类数据量大，更适合分析型库承载</td></tr>
 </table>
-<p>以上为初步建议，实际分期需结合 12.1 摸底结果与各主题数据就绪程度动态调整。</p>
+<p>以上为初步建议，实际分期需结合 11.1 摸底结果与各主题数据就绪程度动态调整。</p>
 
-<h3>12.4 查询能力升级（长期）</h3>
+<h3>11.4 查询能力升级（长期）</h3>
 <ul>
   <li>当前 NlToSqlTool 为规则解析，仅支持单表 WHERE 条件；长期引入 <strong>LLM 生成</strong>，支持 JOIN、聚合、子查询、排序/TOP-N 等复杂 nl2sql 查询；</li>
   <li>支持多轮对话、指代消解与同义词泛化，降低业务侧提问门槛；</li>
   <li>建设语义层/指标口径管理，保证复杂查询的业务口径一致性。</li>
+  <li>支持与"标签找客户"能力融合：打通"标签圈人 + 业务数据条件"的混合查询（如"找有某标签、且名下有重疾险保单的客户"），与已做集合查询优化的标签找客户能力协同编排。</li>
 </ul>
 
-<h2>13. 涉及文件清单</h2>
+<h2>12. 涉及文件清单</h2>
 <table>
   <tr><th>类型</th><th>文件</th></tr>
   <tr><td>修改</td><td><code>pom.xml</code>、<code>.gitignore</code>、<code>NlToSqlTool.java</code>、<code>NlToSqlToolTest.java</code>、<code>skills/nl-to-sql-converter/SKILL.md</code></td></tr>
