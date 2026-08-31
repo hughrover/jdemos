@@ -25,9 +25,9 @@ import org.springframework.core.env.Environment;
 
 @SpringBootApplication
 @ComponentScan(basePackages = {"agent.saa", "agent.common"})
-public class ChatbotApplication {
+public class SaaAgentApplication {
 	public static void main(String[] args) {
-		SpringApplication.run(ChatbotApplication.class, args);
+		SpringApplication.run(SaaAgentApplication.class, args);
 	}
 
 	@Bean
