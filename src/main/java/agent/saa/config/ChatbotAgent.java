@@ -13,10 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package agent.saa.agent;
+package agent.saa.config;
 
-import agent.saa.agent.debug.ResponseDebugInterceptor;
-import agent.saa.agent.dedup.ResponseDeduplicationInterceptor;
+import agent.saa.debug.ResponseDebugInterceptor;
+import agent.saa.dedup.ResponseDeduplicationInterceptor;
 import agent.common.tool.python.PythonTool;
 import agent.common.tool.UserInfoTool;
 import agent.common.tool.tencent.TencentWebSearchTool;

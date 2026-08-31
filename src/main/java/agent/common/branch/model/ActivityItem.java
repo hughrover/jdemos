@@ -1,4 +1,4 @@
-package agent.saa.branch.model;
+package agent.common.branch.model;
 
 /**
  * 活动明细类

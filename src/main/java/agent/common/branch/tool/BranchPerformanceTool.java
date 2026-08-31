@@ -1,10 +1,9 @@
-package agent.saa.branch.tool;
+package agent.common.branch.tool;
 
-import agent.saa.branch.model.BranchPerformance;
+import agent.common.branch.model.BranchPerformance;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -25,7 +24,6 @@ import java.util.function.Function;
  * @author Diego
  * @since 2024
  */
-@Component
 public class BranchPerformanceTool implements Function<BranchPerformanceTool.SearchRequest, String> {
 
     private static final Logger log = LoggerFactory.getLogger(BranchPerformanceTool.class);

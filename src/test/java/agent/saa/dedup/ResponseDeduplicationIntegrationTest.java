@@ -1,4 +1,4 @@
-package agent.saa.agent.dedup;
+package agent.saa.dedup;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

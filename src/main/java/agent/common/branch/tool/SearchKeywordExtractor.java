@@ -1,8 +1,7 @@
-package agent.saa.branch.tool;
+package agent.common.branch.tool;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
 
 import java.util.*;
 import java.util.regex.Matcher;
@@ -23,7 +22,6 @@ import java.util.regex.Pattern;
  * @author Diego
  * @since 2024
  */
-@Component
 public class SearchKeywordExtractor {
 
     private static final Logger log = LoggerFactory.getLogger(SearchKeywordExtractor.class);

@@ -1,4 +1,4 @@
-package agent.saa.branch.model;
+package agent.common.branch.model;
 
 /**
  * 网点业绩数据类

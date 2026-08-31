@@ -1,11 +1,10 @@
-package agent.saa.branch.tool;
+package agent.common.branch.tool;
 
-import agent.saa.branch.model.ActivityItem;
-import agent.saa.branch.model.BranchActivity;
+import agent.common.branch.model.ActivityItem;
+import agent.common.branch.model.BranchActivity;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
 
 import java.util.*;
 import java.util.function.Function;
@@ -25,7 +24,6 @@ import java.util.function.Function;
  * @author Diego
  * @since 2024
  */
-@Component
 public class BranchActivityTool implements Function<BranchActivityTool.SearchRequest, String> {
 
     private static final Logger log = LoggerFactory.getLogger(BranchActivityTool.class);
