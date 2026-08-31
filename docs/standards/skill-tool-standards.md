@@ -108,7 +108,7 @@ skills/
 ### Tool 实现规范
 
 ```java
-package agent.demo.agent.tools.{module};
+package agent.common.tool.{module};
 
 import java.util.function.Function;
 
@@ -238,8 +238,8 @@ class {功能}ToolTest {
 
 1. **将 Tool 放在 skills 包下**
    ```
-   ❌ agent.demo.agent.skills.nl.NlToSqlConverter
-   ✅ agent.demo.agent.tools.nl.NlToSqlTool
+   ❌ agent.saa.agent.skills.nl.NlToSqlConverter
+   ✅ agent.common.tool.nl.NlToSqlTool
    ```
 
 2. **Skill 包含实现代码**

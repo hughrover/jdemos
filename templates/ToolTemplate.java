@@ -1,4 +1,4 @@
-package agent.demo.agent.tools.{module};
+package agent.common.tool.{module};
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

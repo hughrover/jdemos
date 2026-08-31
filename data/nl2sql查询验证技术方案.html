@@ -143,7 +143,7 @@
 </table>
 
 <h2>4. Mock 数据方案</h2>
-<p><code>agent.demo.nl2sql.MockDataGenerator</code>（含 main 方法，可独立运行），全部随机数使用固定种子 <code>Random(42)</code>，保证结果可重复：</p>
+<p><code>agent.common.nl2sql.MockDataGenerator</code>（含 main 方法，可独立运行），全部随机数使用固定种子 <code>Random(42)</code>，保证结果可重复：</p>
 <ul>
   <li><strong>customer</strong>：程序化生成 1000 条客户（中文姓名、年龄、性别、手机号、拼音邮箱、地址、职业、单位），并生成 18 位 mock 证件号，不依赖外部数据文件；</li>
   <li><strong>policy</strong>：程序化生成 2023 条保单，随机分配投保人（关联 customer.id）、险种（10 类）、保费/保额、缴费年期（5/10/15/20/30）、缴费频次、被保人/受益人；</li>
@@ -203,7 +203,7 @@ SELECT * FROM policy WHERE insurance_type = '教育保险' AND premium &gt; 3000
 <p>重新生成演示库：</p>
 <pre><code>mvn -q compile
 java -cp "target/classes:$(mvn -q dependency:build-classpath -Dmdep.outputFile=/dev/stdout)" \
-     agent.demo.nl2sql.MockDataGenerator</code></pre>
+     agent.common.nl2sql.MockDataGenerator</code></pre>
 
 <h2>7. 测试与验证</h2>
 <table>

@@ -54,7 +54,7 @@ mvn spring-boot:run
 | 类名 | PascalCase | `SqlAstTool` |
 | 方法名 | camelCase | `apply()` |
 | 常量 | UPPER_SNAKE_CASE | `DESCRIPTION` |
-| 包名 | 小写 | `agent.demo.agent.tools` |
+| 包名 | 小写 | `agent.common.tool` |
 
 ## Skill 开发
 
@@ -153,7 +153,7 @@ cp templates/ToolTestTemplate.java src/test/java/agent/demo/agent/tools/{module}
 ### Tool 示例
 
 ```java
-package agent.demo.agent.tools.my;
+package agent.common.tool.my;
 
 import java.util.function.Function;
 

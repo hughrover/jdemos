@@ -17,7 +17,7 @@
 **文件**：`src/main/java/agent/demo/agent/tools/string/StringReverseTool.java`
 
 ```java
-package agent.demo.agent.tools.string;
+package agent.common.tool.string;
 
 import java.util.function.Function;
 
@@ -190,7 +190,7 @@ string_reverse(input="Hello World")
 **文件**：`src/test/java/agent/demo/agent/tools/string/StringReverseToolTest.java`
 
 ```java
-package agent.demo.agent.tools.string;
+package agent.common.tool.string;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -247,7 +247,7 @@ class StringReverseToolTest {
 **文件**：`src/main/java/agent/demo/agent/tools/data/UserQueryTool.java`
 
 ```java
-package agent.demo.agent.tools.data;
+package agent.common.tool.data;
 
 import java.util.function.Function;
 import java.util.List;

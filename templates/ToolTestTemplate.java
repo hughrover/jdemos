@@ -1,4 +1,4 @@
-package agent.demo.agent.tools.{module};
+package agent.common.tool.{module};
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

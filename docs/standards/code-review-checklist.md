@@ -11,7 +11,7 @@
 - [ ] 类名以 `Tool` 结尾（如 `SqlAstTool`）
 - [ ] 实现 `Function<Request, Response>` 接口
 - [ ] 包含 `DESCRIPTION` 常量
-- [ ] 放置在正确的包下（`agent.demo.agent.tools.{module}`）
+- [ ] 放置在正确的包下（`agent.common.tool.{module}`）
 
 ### Request 和 Response
 

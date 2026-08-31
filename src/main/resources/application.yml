@@ -17,3 +17,26 @@ tencent:
 
 server:
   port: 8080
+
+# AgentScope Java 2.x（agent.as 实现）
+agentscope:
+  agui:
+    path-prefix: /agui
+    cors-enabled: true
+    run-timeout: 10m
+    emit-state-events: true
+    emit-tool-call-args: true
+    emit-token-usage: true
+    enable-reasoning: true
+    default-agent-id: xiaolan
+    agent-id-header: X-Agent-Id
+    enable-path-routing: true
+    server-side-memory: true
+    max-thread-sessions: 1000
+    session-timeout-minutes: 30
+
+# agent.as 自定义配置（agentscope.* 前缀已被框架占用，勿用）
+agent:
+  as:
+    # DashScope 模型名，ModelRegistry 自动读取 DASHSCOPE_API_KEY
+    model: ${AS_MODEL:glm-5.1}

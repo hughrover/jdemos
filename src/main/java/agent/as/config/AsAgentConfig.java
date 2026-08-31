@@ -1,0 +1,91 @@
+/*
+ * Copyright 2024-2026 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package agent.as.config;
+
+import agent.as.tool.PythonTools;
+import agent.as.tool.SqlTools;
+import agent.as.tool.UserQueryTools;
+import agent.as.tool.WebSearchTools;
+import agent.common.tool.UserInfoTool;
+import agent.common.tool.tencent.TencentWebSearchTool;
+import io.agentscope.core.tool.Toolkit;
+import io.agentscope.harness.agent.HarnessAgent;
+import io.agentscope.spring.boot.agui.common.AguiAgentRegistryCustomizer;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import java.nio.file.Paths;
+
+/**
+ * AgentScope 版「小蓝」智能体装配。
+ *
+ * <p>与 agent.saa.agent.ChatbotAgent（Spring AI Alibaba ReactAgent）平行：
+ * 同一套系统提示词、同一份 skills/ 目录、同一批工具（委托 agent.common 实现，
+ * 工具名与 SKILL.md 引用一致）。工作区下的 execute_shell_command / view_text_file
+ * 由 HarnessAgent 本地文件系统模式默认提供。
+ */
+@Configuration
+public class AsAgentConfig {
+
+	/** 与 agent.saa.agent.ChatbotAgent 保持一致的人设与规则。 */
+	private static final String INSTRUCTION = """
+			你叫小蓝，是我的个人助理。你有一些技能和工具，可以帮我完成对应的任务。
+			重要规则：
+			- 每次只执行一个步骤，不要重复已经完成的步骤
+			- 如果工具返回了结果，直接基于结果回答，不要重新调用同一个工具
+			- 如果你发现无法完成任务，直接告诉用户，不要反复尝试
+			- 执行中间步骤（如读取技能、搜索等）时，不要展示原始结果给用户
+			- 只在最后一次性呈现整合后的最终报告，不要重复展示中间过程的数据
+			""";
+
+	@Bean
+	public HarnessAgent xiaolanHarnessAgent(
+			@Value("${agent.as.model:glm-5.1}") String model,
+			UserInfoTool userInfoTool,
+			TencentWebSearchTool tencentWebSearchTool) {
+
+		Toolkit toolkit = new Toolkit();
+		toolkit.registerTool(new SqlTools());
+		toolkit.registerTool(new UserQueryTools(userInfoTool));
+		toolkit.registerTool(new WebSearchTools(tencentWebSearchTool));
+		toolkit.registerTool(new PythonTools());
+
+		String projectDir = System.getProperty("user.dir");
+		return HarnessAgent.builder()
+				.name("小蓝")
+				.agentId("xiaolan")
+				.sysPrompt(INSTRUCTION)
+				// ModelRegistry 按字符串解析，自动读取 DASHSCOPE_API_KEY 环境变量
+				.model("dashscope:" + model)
+				.toolkit(toolkit)
+				.maxIters(20)
+				// 工作区：会话持久化 + 本地 shell/文件工具（execute_shell_command / view_text_file）
+				.workspace(Paths.get(projectDir, ".agentscope", "workspace"))
+				// 与 SAA 版共用项目根目录下的 skills/（SKILL.md 为框架无关的纯 Markdown）
+				.projectGlobalSkillsDir(Paths.get(projectDir, "skills"))
+				.build();
+	}
+
+	/**
+	 * 将「小蓝」注册到 AG-UI 注册表，供 /agui/run 端点路由（default-agent-id: xiaolan）。
+	 * HarnessAgent 调用间无状态（会话按 threadId→sessionId 自动恢复），单例即可。
+	 */
+	@Bean
+	public AguiAgentRegistryCustomizer xiaolanAguiRegistry(HarnessAgent xiaolanHarnessAgent) {
+		return registry -> registry.registerFactory("xiaolan", () -> xiaolanHarnessAgent);
+	}
+}

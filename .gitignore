@@ -52,3 +52,4 @@ openspec/
 
 ### nl2sql demo database ###
 data/nl2sql_demo.db
+.agentscope/

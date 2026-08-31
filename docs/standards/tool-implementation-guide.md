@@ -15,7 +15,7 @@ mkdir -p src/main/java/agent/demo/agent/tools/{module}
 ### 2. 创建 Tool 类
 
 ```java
-package agent.demo.agent.tools.{module};
+package agent.common.tool.{module};
 
 import java.util.function.Function;
 
@@ -56,7 +56,7 @@ public ToolCallback myTool() {
 ### 类结构
 
 ```java
-package agent.demo.agent.tools.{module};  // 包名
+package agent.common.tool.{module};  // 包名
 
 import java.util.function.Function;
 
@@ -197,7 +197,7 @@ public class MyTool implements Function<MyTool.Request, MyTool.Response> {
 ### 示例 1：简单字符串处理工具
 
 ```java
-package agent.demo.agent.tools.string;
+package agent.common.tool.string;
 
 import java.util.function.Function;
 
@@ -225,7 +225,7 @@ public class StringReverseTool implements Function<StringReverseTool.Request, St
 ### 示例 2：数据查询工具
 
 ```java
-package agent.demo.agent.tools.data;
+package agent.common.tool.data;
 
 import java.util.function.Function;
 import java.util.List;
@@ -265,7 +265,7 @@ public class UserQueryTool implements Function<UserQueryTool.Request, UserQueryT
 ### 示例 3：外部 API 调用工具
 
 ```java
-package agent.demo.agent.tools.api;
+package agent.common.tool.api;
 
 import java.util.function.Function;
 import java.net.http.HttpClient;
@@ -315,7 +315,7 @@ public class ApiCallTool implements Function<ApiCallTool.Request, ApiCallTool.Re
 ### 单元测试模板
 
 ```java
-package agent.demo.agent.tools.{module};
+package agent.common.tool.{module};
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

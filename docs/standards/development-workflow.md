@@ -131,7 +131,7 @@ cp templates/SKILL.md.template skills/{skill-name}/SKILL.md
 
 1. **命名规范**
    - 类名：`{功能}Tool`
-   - 包名：`agent.demo.agent.tools.{module}`
+   - 包名：`agent.common.tool.{module}`
    - Bean 名：`{功能}Tool`
 
 2. **接口规范**
