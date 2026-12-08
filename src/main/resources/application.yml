@@ -15,6 +15,15 @@ tencent:
     secret-id: ${TENCENT_API_SECRET_ID:}
     secret-key: ${TENCENT_API_SECRET_KEY:}
 
+wecom:
+  bot:
+    enabled: ${WECOM_BOT_ENABLED:false}
+    bot-id: ${WECOM_BOT_ID:}
+    secret: ${WECOM_BOT_SECRET:}
+    endpoint: ${WECOM_BOT_ENDPOINT:wss://openws.work.weixin.qq.com}
+    connect-timeout: 5000
+    response-timeout: 10000
+
 server:
   port: 8080
 

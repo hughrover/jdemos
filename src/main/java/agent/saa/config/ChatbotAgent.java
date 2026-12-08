@@ -20,6 +20,8 @@ import agent.saa.dedup.ResponseDeduplicationInterceptor;
 import agent.common.tool.python.PythonTool;
 import agent.common.tool.UserInfoTool;
 import agent.common.tool.tencent.TencentWebSearchTool;
+import agent.common.tool.wecom.WeComChatListTool;
+import agent.common.tool.wecom.WeComMessageTool;
 import agent.common.tool.sql.SqlAstTool;
 import agent.common.tool.sql.SqlExecutorTool;
 import agent.common.tool.nl.NlToSqlTool;
@@ -63,6 +65,8 @@ public class ChatbotAgent {
 			ToolCallback viewTextFile,
 			ToolCallback searchUsers,
 			ToolCallback tencentWebSearch,
+			ToolCallback wecomSendMarkdown,
+			ToolCallback wecomListChats,
 			ToolCallback sqlAstParser,
 			ToolCallback nlToSqlConverter,
 			ToolCallback sqlExecutor,
@@ -91,6 +95,8 @@ public class ChatbotAgent {
 						viewTextFile,
 						searchUsers,
 						tencentWebSearch,
+						wecomSendMarkdown,
+						wecomListChats,
 						sqlAstParser,
 						nlToSqlConverter,
 						sqlExecutor
@@ -162,6 +168,24 @@ public class ChatbotAgent {
 		return FunctionToolCallback.builder("tencent_web_search", tencentWebSearchTool)
 				.description("腾讯联网搜索工具。用于搜索实时网络信息，如新闻、知识、数据等。支持自然语言查询，返回标题、摘要、链接等结构化结果。")
 				.inputType(TencentWebSearchTool.SearchRequest.class)
+				.build();
+	}
+
+	// Tool: wecom_send_markdown
+	@Bean
+	public ToolCallback wecomSendMarkdown(WeComMessageTool weComMessageTool) {
+		return FunctionToolCallback.builder("wecom_send_markdown", weComMessageTool)
+				.description(WeComMessageTool.DESCRIPTION)
+				.inputType(WeComMessageTool.SendRequest.class)
+				.build();
+	}
+
+	// Tool: wecom_list_chats
+	@Bean
+	public ToolCallback wecomListChats(WeComChatListTool weComChatListTool) {
+		return FunctionToolCallback.builder("wecom_list_chats", weComChatListTool)
+				.description(WeComChatListTool.DESCRIPTION)
+				.inputType(WeComChatListTool.ListRequest.class)
 				.build();
 	}
 

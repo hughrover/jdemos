@@ -19,8 +19,11 @@ import agent.as.tool.PythonTools;
 import agent.as.tool.SqlTools;
 import agent.as.tool.UserQueryTools;
 import agent.as.tool.WebSearchTools;
+import agent.as.tool.WeComTools;
 import agent.common.tool.UserInfoTool;
 import agent.common.tool.tencent.TencentWebSearchTool;
+import agent.common.tool.wecom.WeComChatListTool;
+import agent.common.tool.wecom.WeComMessageTool;
 import io.agentscope.core.tool.Toolkit;
 import io.agentscope.harness.agent.HarnessAgent;
 import io.agentscope.spring.boot.agui.common.AguiAgentRegistryCustomizer;
@@ -56,12 +59,15 @@ public class AsAgentConfig {
 	public HarnessAgent xiaolanHarnessAgent(
 			@Value("${agent.as.model:glm-5.1}") String model,
 			UserInfoTool userInfoTool,
-			TencentWebSearchTool tencentWebSearchTool) {
+			TencentWebSearchTool tencentWebSearchTool,
+			WeComMessageTool weComMessageTool,
+			WeComChatListTool weComChatListTool) {
 
 		Toolkit toolkit = new Toolkit();
 		toolkit.registerTool(new SqlTools());
 		toolkit.registerTool(new UserQueryTools(userInfoTool));
 		toolkit.registerTool(new WebSearchTools(tencentWebSearchTool));
+		toolkit.registerTool(new WeComTools(weComMessageTool, weComChatListTool));
 		toolkit.registerTool(new PythonTools());
 
 		String projectDir = System.getProperty("user.dir");
