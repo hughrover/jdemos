@@ -21,6 +21,8 @@ import agent.common.tool.python.PythonTool;
 import agent.common.tool.UserInfoTool;
 import agent.common.tool.tencent.TencentWebSearchTool;
 import agent.common.tool.wecom.WeComChatListTool;
+import agent.common.tool.wecom.WeComImageSendTool;
+import agent.common.tool.wecom.WeComImageUploadTool;
 import agent.common.tool.wecom.WeComMessageTool;
 import agent.common.tool.sql.SqlAstTool;
 import agent.common.tool.sql.SqlExecutorTool;
@@ -67,6 +69,8 @@ public class ChatbotAgent {
 			ToolCallback tencentWebSearch,
 			ToolCallback wecomSendMarkdown,
 			ToolCallback wecomListChats,
+			ToolCallback wecomUploadImage,
+			ToolCallback wecomSendImage,
 			ToolCallback sqlAstParser,
 			ToolCallback nlToSqlConverter,
 			ToolCallback sqlExecutor,
@@ -97,6 +101,8 @@ public class ChatbotAgent {
 						tencentWebSearch,
 						wecomSendMarkdown,
 						wecomListChats,
+						wecomUploadImage,
+						wecomSendImage,
 						sqlAstParser,
 						nlToSqlConverter,
 						sqlExecutor
@@ -186,6 +192,24 @@ public class ChatbotAgent {
 		return FunctionToolCallback.builder("wecom_list_chats", weComChatListTool)
 				.description(WeComChatListTool.DESCRIPTION)
 				.inputType(WeComChatListTool.ListRequest.class)
+				.build();
+	}
+
+	// Tool: wecom_upload_image
+	@Bean
+	public ToolCallback wecomUploadImage(WeComImageUploadTool weComImageUploadTool) {
+		return FunctionToolCallback.builder("wecom_upload_image", weComImageUploadTool)
+				.description(WeComImageUploadTool.DESCRIPTION)
+				.inputType(WeComImageUploadTool.UploadRequest.class)
+				.build();
+	}
+
+	// Tool: wecom_send_image
+	@Bean
+	public ToolCallback wecomSendImage(WeComImageSendTool weComImageSendTool) {
+		return FunctionToolCallback.builder("wecom_send_image", weComImageSendTool)
+				.description(WeComImageSendTool.DESCRIPTION)
+				.inputType(WeComImageSendTool.SendRequest.class)
 				.build();
 	}
 

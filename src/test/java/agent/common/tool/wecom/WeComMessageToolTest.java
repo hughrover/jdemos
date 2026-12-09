@@ -1,8 +1,13 @@
 package agent.common.tool.wecom;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -12,12 +17,18 @@ import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -55,6 +66,23 @@ class WeComMessageToolTest {
     }
 
     @Test
+    void validatesImageRequests() {
+        WeComBotClient client = newClient(false, "ws://127.0.0.1:1");
+        WeComImageUploadTool uploadTool = new WeComImageUploadTool(client);
+        WeComImageSendTool sendTool = new WeComImageSendTool(client);
+
+        assertTrue(uploadTool.apply(new WeComImageUploadTool.UploadRequest(" "))
+                .contains("imagePath 不能为空"));
+        assertTrue(sendTool.apply(new WeComImageSendTool.SendRequest("chat", "group", " "))
+                .contains("mediaId 不能为空"));
+        assertTrue(sendTool.apply(new WeComImageSendTool.SendRequest("chat", "unknown", "media"))
+                .contains("chatType"));
+        assertTrue(sendTool.apply(new WeComImageSendTool.SendRequest("chat", "group", "media"))
+                .contains("WECOM_BOT_ENABLED"));
+        client.stop();
+    }
+
+    @Test
     void collectsSingleAndGroupChatIdsFromCallbacks() {
         WeComBotClient client = newClient(false, "ws://127.0.0.1:1");
         client.handleFrame("""
@@ -74,6 +102,41 @@ class WeComMessageToolTest {
         assertTrue(result.contains("chatId=group-chat-id | chatType=group"));
         assertTrue(result.contains("chatId=single-user-id | chatType=single"));
         client.stop();
+    }
+
+    @Test
+    void logsCompleteCallbackJsonWithoutDecryption() {
+        WeComBotClient client = newClient(false, "ws://127.0.0.1:1");
+        Logger logger = (Logger) LoggerFactory.getLogger(WeComBotClient.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            client.handleFrame("""
+                    {"cmd":"aibot_msg_callback","headers":{"req_id":"text-callback"},"body":{
+                    "msgid":"message-id","chatid":"group-chat-id","chattype":"group",
+                    "from":{"userid":"user-id"},"msgtype":"text",
+                    "text":{"content":"完整文本内容"}}}
+                    """);
+            client.handleFrame("""
+                    {"cmd":"aibot_msg_callback","headers":{"req_id":"image-callback"},"body":{
+                    "msgid":"image-message-id","chattype":"single","from":{"userid":"user-id"},
+                    "msgtype":"image","image":{"url":"https://example.test/image",
+                    "aeskey":"image-aes-key"}}}
+                    """);
+
+            String logs = String.join("\n", appender.list.stream()
+                    .map(ILoggingEvent::getFormattedMessage).toList());
+            assertTrue(logs.contains("Received WeCom callback (plaintext)"), logs);
+            assertTrue(logs.contains("完整文本内容"), logs);
+            assertTrue(logs.contains("message-id"), logs);
+            assertTrue(logs.contains("https://example.test/image"), logs);
+            assertTrue(logs.contains("image-aes-key"), logs);
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+            client.stop();
+        }
     }
 
     @Test
@@ -110,8 +173,70 @@ class WeComMessageToolTest {
         }
     }
 
+    @Test
+    void uploadsChunksAndForwardsImageThroughRealWebSocket() throws Exception {
+        byte[] image = new byte[WeComBotClient.MEDIA_CHUNK_BYTES + 257];
+        for (int i = 0; i < image.length; i++) {
+            image[i] = (byte) (i * 31);
+        }
+        Path imagePath = Files.createTempFile("wecom-image-test", ".png");
+        try {
+            Files.write(imagePath, image);
+            try (FakeWeComServer server = new FakeWeComServer(objectMapper)) {
+                WeComBotClient client = newClient(true, server.endpoint());
+                WeComImageUploadTool uploadTool = new WeComImageUploadTool(client);
+                WeComImageSendTool sendTool = new WeComImageSendTool(client);
+                client.start();
+                try {
+                    String uploadResult = uploadTool.apply(
+                            new WeComImageUploadTool.UploadRequest(imagePath.toString()));
+                    assertTrue(uploadResult.contains("mediaId：image-media-id"), uploadResult);
+
+                    String sendResult = sendTool.apply(new WeComImageSendTool.SendRequest(
+                            "single-user-id", "single", "image-media-id"));
+                    assertTrue(sendResult.contains("图片发送成功"), sendResult);
+                    assertTrue(server.awaitSendRequest());
+
+                    JsonNode initRequest = server.uploadInitRequest.get();
+                    assertEquals("aibot_upload_media_init", initRequest.path("cmd").asText());
+                    assertEquals("image", initRequest.path("body").path("type").asText());
+                    assertEquals(image.length, initRequest.path("body").path("total_size").asInt());
+                    assertEquals(2, initRequest.path("body").path("total_chunks").asInt());
+                    assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("MD5").digest(image)),
+                            initRequest.path("body").path("md5").asText());
+
+                    assertEquals(2, server.uploadChunkRequests.size());
+                    ByteArrayOutputStream receivedImage = new ByteArrayOutputStream();
+                    for (int i = 0; i < 2; i++) {
+                        JsonNode chunk = server.uploadChunkRequests.get(i);
+                        assertEquals("upload-id", chunk.path("body").path("upload_id").asText());
+                        assertEquals(i, chunk.path("body").path("chunk_index").asInt());
+                        receivedImage.writeBytes(Base64.getDecoder().decode(
+                                chunk.path("body").path("base64_data").asText()));
+                    }
+                    assertArrayEquals(image, receivedImage.toByteArray());
+                    assertEquals("upload-id",
+                            server.uploadFinishRequest.get().path("body").path("upload_id").asText());
+
+                    JsonNode sendRequest = server.sendRequest.get();
+                    assertEquals("aibot_send_msg", sendRequest.path("cmd").asText());
+                    assertEquals("single-user-id", sendRequest.path("body").path("chatid").asText());
+                    assertEquals(1, sendRequest.path("body").path("chat_type").asInt());
+                    assertEquals("image", sendRequest.path("body").path("msgtype").asText());
+                    assertEquals("image-media-id",
+                            sendRequest.path("body").path("image").path("media_id").asText());
+                    assertTrue(server.failure.get() == null, String.valueOf(server.failure.get()));
+                } finally {
+                    client.stop();
+                }
+            }
+        } finally {
+            Files.deleteIfExists(imagePath);
+        }
+    }
+
     private WeComBotClient newClient(boolean enabled, String endpoint) {
-        return new WeComBotClient(objectMapper, enabled, "bot-id", "bot-secret", endpoint, 2_000, 2_000);
+        return new WeComBotClient(objectMapper, enabled, "bot-id", "bot-secret", endpoint, 2_000, 5_000);
     }
 
     private static class FakeWeComServer implements AutoCloseable {
@@ -121,6 +246,9 @@ class WeComMessageToolTest {
         private final CountDownLatch sendLatch = new CountDownLatch(1);
         private final AtomicReference<JsonNode> subscribeRequest = new AtomicReference<>();
         private final AtomicReference<JsonNode> sendRequest = new AtomicReference<>();
+        private final AtomicReference<JsonNode> uploadInitRequest = new AtomicReference<>();
+        private final AtomicReference<JsonNode> uploadFinishRequest = new AtomicReference<>();
+        private final List<JsonNode> uploadChunkRequests = new CopyOnWriteArrayList<>();
         private final AtomicReference<Throwable> failure = new AtomicReference<>();
         private volatile Socket socket;
 
@@ -147,7 +275,7 @@ class WeComMessageToolTest {
                 OutputStream output = socket.getOutputStream();
                 upgrade(input, output);
                 while (!serverSocket.isClosed()) {
-                    Frame frame = readFrame(input);
+                    Frame frame = readMessage(input);
                     if (frame.opcode() == 8) {
                         writeFrame(output, 8, new byte[0]);
                         break;
@@ -170,6 +298,21 @@ class WeComMessageToolTest {
                                 "chattype":"single","from":{"userid":"single-user-id"},"msgtype":"event",
                                 "event":{"eventtype":"enter_chat"}}}
                                 """)));
+                    } else if ("aibot_upload_media_init".equals(command)) {
+                        uploadInitRequest.set(request);
+                        ObjectNode responseBody = objectMapper.createObjectNode();
+                        responseBody.put("upload_id", "upload-id");
+                        writeResponse(output, request, 0, "ok", responseBody);
+                    } else if ("aibot_upload_media_chunk".equals(command)) {
+                        uploadChunkRequests.add(request);
+                        writeResponse(output, request, 0, "ok");
+                    } else if ("aibot_upload_media_finish".equals(command)) {
+                        uploadFinishRequest.set(request);
+                        ObjectNode responseBody = objectMapper.createObjectNode();
+                        responseBody.put("type", "image");
+                        responseBody.put("media_id", "image-media-id");
+                        responseBody.put("created_at", 1_700_000_000L);
+                        writeResponse(output, request, 0, "ok", responseBody);
                     } else if ("aibot_send_msg".equals(command)) {
                         sendRequest.set(request);
                         writeResponse(output, request, 0, "ok");
@@ -224,6 +367,28 @@ class WeComMessageToolTest {
             return bytes.toString(StandardCharsets.US_ASCII);
         }
 
+        private Frame readMessage(InputStream input) throws IOException {
+            Frame first = readFrame(input);
+            if (first.finished()) {
+                return first;
+            }
+            ByteArrayOutputStream message = new ByteArrayOutputStream();
+            message.writeBytes(first.payload());
+            Frame continuation = readFrame(input);
+            while (!continuation.finished()) {
+                if (continuation.opcode() != 0) {
+                    throw new IOException("Expected a WebSocket continuation frame");
+                }
+                message.writeBytes(continuation.payload());
+                continuation = readFrame(input);
+            }
+            if (continuation.opcode() != 0) {
+                throw new IOException("Expected a final WebSocket continuation frame");
+            }
+            message.writeBytes(continuation.payload());
+            return new Frame(first.opcode(), message.toByteArray(), true);
+        }
+
         private Frame readFrame(InputStream input) throws IOException {
             int first = input.read();
             int second = input.read();
@@ -254,19 +419,24 @@ class WeComMessageToolTest {
                     payload[i] ^= mask[i % 4];
                 }
             }
-            return new Frame(opcode, payload);
+            return new Frame(opcode, payload, (first & 0x80) != 0);
         }
 
         private void writeResponse(OutputStream output, JsonNode request, int code, String message)
                 throws IOException {
-            String response = objectMapper.createObjectNode()
-                    .put("errcode", code)
-                    .put("errmsg", message)
-                    .toString();
-            JsonNode responseNode = objectMapper.readTree(response);
-            ((com.fasterxml.jackson.databind.node.ObjectNode) responseNode)
-                    .set("headers", request.path("headers"));
-            writeFrame(output, 1, objectMapper.writeValueAsBytes(responseNode));
+            writeResponse(output, request, code, message, null);
+        }
+
+        private void writeResponse(OutputStream output, JsonNode request, int code, String message,
+                                   JsonNode body) throws IOException {
+            ObjectNode response = objectMapper.createObjectNode();
+            response.set("headers", request.path("headers"));
+            response.put("errcode", code);
+            response.put("errmsg", message);
+            if (body != null) {
+                response.set("body", body);
+            }
+            writeFrame(output, 1, objectMapper.writeValueAsBytes(response));
         }
 
         private synchronized void writeFrame(OutputStream output, int opcode, byte[] payload)
@@ -306,6 +476,6 @@ class WeComMessageToolTest {
         }
     }
 
-    private record Frame(int opcode, byte[] payload) {
+    private record Frame(int opcode, byte[] payload, boolean finished) {
     }
 }

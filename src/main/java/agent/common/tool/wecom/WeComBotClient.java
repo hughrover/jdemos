@@ -10,16 +10,26 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -33,7 +43,11 @@ import java.util.concurrent.TimeUnit;
 public class WeComBotClient {
 
     public static final int MAX_MARKDOWN_BYTES = 20_480;
+    public static final int MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+    public static final int MEDIA_CHUNK_BYTES = 512 * 1024;
 
+    private static final int MAX_MEDIA_CHUNKS = 100;
+    private static final Set<String> IMAGE_EXTENSIONS = Set.of("png", "jpg", "jpeg", "gif");
     private static final Logger log = LoggerFactory.getLogger(WeComBotClient.class);
 
     private final ObjectMapper objectMapper;
@@ -106,34 +120,127 @@ public class WeComBotClient {
     }
 
     public String sendMarkdown(String chatId, String chatType, String content) {
-        if (!enabled) {
-            throw new IllegalStateException("企微机器人未启用，请设置 WECOM_BOT_ENABLED=true");
-        }
-        validateCredentials();
+        validateEnabled();
         if (content.getBytes(StandardCharsets.UTF_8).length > MAX_MARKDOWN_BYTES) {
             throw new IllegalArgumentException("Markdown 消息不能超过 20480 个 UTF-8 字节");
         }
 
-        int chatTypeCode = switch (chatType) {
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("chatid", chatId);
+        body.put("chat_type", chatTypeCode(chatType));
+        body.put("msgtype", "markdown");
+        body.putObject("markdown").put("content", content);
+        return executeCommand("aibot_send_msg", body, "企微消息发送失败").reqId();
+    }
+
+    public String sendImage(String chatId, String chatType, String mediaId) {
+        validateEnabled();
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("chatid", chatId);
+        body.put("chat_type", chatTypeCode(chatType));
+        body.put("msgtype", "image");
+        body.putObject("image").put("media_id", mediaId);
+        return executeCommand("aibot_send_msg", body, "企微图片发送失败").reqId();
+    }
+
+    public WeComMedia uploadImage(String imagePath) {
+        validateEnabled();
+        Path path = Path.of(imagePath).toAbsolutePath().normalize();
+        if (!Files.isRegularFile(path)) {
+            throw new IllegalArgumentException("图片文件不存在或不是普通文件：" + path);
+        }
+        String filename = path.getFileName().toString();
+        validateImageFilename(filename);
+
+        byte[] image;
+        try {
+            long size = Files.size(path);
+            if (size < 5 || size > MAX_IMAGE_BYTES) {
+                throw new IllegalArgumentException("图片大小必须为 5 字节至 10 MiB");
+            }
+            image = Files.readAllBytes(path);
+        } catch (IOException e) {
+            throw new IllegalStateException("读取图片失败：" + e.getMessage(), e);
+        }
+
+        int totalChunks = (image.length + MEDIA_CHUNK_BYTES - 1) / MEDIA_CHUNK_BYTES;
+        if (totalChunks > MAX_MEDIA_CHUNKS) {
+            throw new IllegalArgumentException("图片分片数量不能超过 100");
+        }
+
+        ObjectNode initBody = objectMapper.createObjectNode();
+        initBody.put("type", "image");
+        initBody.put("filename", filename);
+        initBody.put("total_size", image.length);
+        initBody.put("total_chunks", totalChunks);
+        initBody.put("md5", md5(image));
+
+        WeComResponse initResponse = executeCommand(
+                "aibot_upload_media_init", initBody, "企微图片上传初始化失败");
+        String uploadId = initResponse.body().path("upload_id").asText();
+        if (uploadId.isBlank()) {
+            throw new IllegalStateException("企微图片上传初始化失败：响应缺少 upload_id");
+        }
+
+        for (int index = 0; index < totalChunks; index++) {
+            int start = index * MEDIA_CHUNK_BYTES;
+            int end = Math.min(start + MEDIA_CHUNK_BYTES, image.length);
+            ObjectNode chunkBody = objectMapper.createObjectNode();
+            chunkBody.put("upload_id", uploadId);
+            chunkBody.put("chunk_index", index);
+            chunkBody.put("base64_data",
+                    Base64.getEncoder().encodeToString(Arrays.copyOfRange(image, start, end)));
+            executeCommand("aibot_upload_media_chunk", chunkBody,
+                    "企微图片分片 " + index + " 上传失败");
+        }
+
+        ObjectNode finishBody = objectMapper.createObjectNode();
+        finishBody.put("upload_id", uploadId);
+        JsonNode responseBody = executeCommand(
+                "aibot_upload_media_finish", finishBody, "企微图片上传完成失败").body();
+        String mediaId = responseBody.path("media_id").asText();
+        if (mediaId.isBlank()) {
+            throw new IllegalStateException("企微图片上传完成失败：响应缺少 media_id");
+        }
+        return new WeComMedia(mediaId, responseBody.path("created_at").asLong());
+    }
+
+    private WeComResponse executeCommand(String command, JsonNode body, String errorPrefix) {
+        try {
+            return connect().thenCompose(ignored -> sendCommand(command, body)).join();
+        } catch (CompletionException e) {
+            Throwable cause = rootCause(e);
+            String detail = cause instanceof java.util.concurrent.TimeoutException
+                    ? "请求超时" : String.valueOf(cause.getMessage());
+            throw new IllegalStateException(errorPrefix + "：" + detail, cause);
+        }
+    }
+
+    private int chatTypeCode(String chatType) {
+        return switch (chatType) {
             case "single" -> 1;
             case "group" -> 2;
             default -> throw new IllegalArgumentException("不支持的会话类型：" + chatType);
         };
+    }
 
-        ObjectNode body = objectMapper.createObjectNode();
-        body.put("chatid", chatId);
-        body.put("chat_type", chatTypeCode);
-        body.put("msgtype", "markdown");
-        body.putObject("markdown").put("content", content);
+    private void validateImageFilename(String filename) {
+        if (filename.getBytes(StandardCharsets.UTF_8).length > 256) {
+            throw new IllegalArgumentException("图片文件名不能超过 256 个 UTF-8 字节");
+        }
+        int extensionSeparator = filename.lastIndexOf('.');
+        String extension = extensionSeparator >= 0
+                ? filename.substring(extensionSeparator + 1).toLowerCase(Locale.ROOT) : "";
+        if (!IMAGE_EXTENSIONS.contains(extension)) {
+            throw new IllegalArgumentException("仅支持 PNG、JPG/JPEG、GIF 图片");
+        }
+    }
 
+    private String md5(byte[] content) {
         try {
-            WeComResponse response = connect()
-                    .thenCompose(ignored -> sendCommand("aibot_send_msg", body))
-                    .join();
-            return response.reqId();
-        } catch (CompletionException e) {
-            Throwable cause = rootCause(e);
-            throw new IllegalStateException("企微消息发送失败：" + cause.getMessage(), cause);
+            return HexFormat.of().formatHex(MessageDigest.getInstance("MD5").digest(content));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("当前 JDK 不支持 MD5", e);
         }
     }
 
@@ -234,6 +341,7 @@ public class WeComBotClient {
             JsonNode frame = objectMapper.readTree(json);
             String command = frame.path("cmd").asText();
             if ("aibot_msg_callback".equals(command) || "aibot_event_callback".equals(command)) {
+                log.info("Received WeCom callback (plaintext): {}", frame.toPrettyString());
                 registerChat(frame.path("body"));
                 if ("aibot_event_callback".equals(command)
                         && "disconnected_event".equals(frame.path("body").path("event")
@@ -250,7 +358,7 @@ public class WeComBotClient {
             int errorCode = frame.path("errcode").asInt(-1);
             String errorMessage = frame.path("errmsg").asText();
             if (errorCode == 0) {
-                responseFuture.complete(new WeComResponse(requestId));
+                responseFuture.complete(new WeComResponse(requestId, frame.path("body")));
             } else {
                 responseFuture.completeExceptionally(
                         new IllegalStateException("企微返回错误 " + errorCode + "：" + errorMessage));
@@ -345,6 +453,13 @@ public class WeComBotClient {
         pendingRequests.clear();
     }
 
+    private void validateEnabled() {
+        if (!enabled) {
+            throw new IllegalStateException("企微机器人未启用，请设置 WECOM_BOT_ENABLED=true");
+        }
+        validateCredentials();
+    }
+
     private void validateCredentials() {
         if (botId == null || botId.isBlank() || secret == null || secret.isBlank()) {
             throw new IllegalStateException("请配置 WECOM_BOT_ID 和 WECOM_BOT_SECRET");
@@ -360,7 +475,7 @@ public class WeComBotClient {
         return current;
     }
 
-    private record WeComResponse(String reqId) {
+    private record WeComResponse(String reqId, JsonNode body) {
     }
 
     private class WeComListener implements WebSocket.Listener {

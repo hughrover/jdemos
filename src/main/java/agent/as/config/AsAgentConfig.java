@@ -23,6 +23,8 @@ import agent.as.tool.WeComTools;
 import agent.common.tool.UserInfoTool;
 import agent.common.tool.tencent.TencentWebSearchTool;
 import agent.common.tool.wecom.WeComChatListTool;
+import agent.common.tool.wecom.WeComImageSendTool;
+import agent.common.tool.wecom.WeComImageUploadTool;
 import agent.common.tool.wecom.WeComMessageTool;
 import io.agentscope.core.tool.Toolkit;
 import io.agentscope.harness.agent.HarnessAgent;
@@ -61,13 +63,16 @@ public class AsAgentConfig {
 			UserInfoTool userInfoTool,
 			TencentWebSearchTool tencentWebSearchTool,
 			WeComMessageTool weComMessageTool,
-			WeComChatListTool weComChatListTool) {
+			WeComChatListTool weComChatListTool,
+			WeComImageUploadTool weComImageUploadTool,
+			WeComImageSendTool weComImageSendTool) {
 
 		Toolkit toolkit = new Toolkit();
 		toolkit.registerTool(new SqlTools());
 		toolkit.registerTool(new UserQueryTools(userInfoTool));
 		toolkit.registerTool(new WebSearchTools(tencentWebSearchTool));
-		toolkit.registerTool(new WeComTools(weComMessageTool, weComChatListTool));
+		toolkit.registerTool(new WeComTools(weComMessageTool, weComChatListTool,
+				weComImageUploadTool, weComImageSendTool));
 		toolkit.registerTool(new PythonTools());
 
 		String projectDir = System.getProperty("user.dir");
