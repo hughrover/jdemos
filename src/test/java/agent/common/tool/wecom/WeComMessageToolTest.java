@@ -149,16 +149,10 @@ class WeComMessageToolTest {
     }
 
     @Test
-    void dispatchesOnlyProcessableTextCallbacks() {
+    void dispatchesTextAndImageCallbacks() {
         WeComBotClient client = newClient(false, "ws://127.0.0.1:1");
         AtomicReference<WeComInboundMessage> received = new AtomicReference<>();
         client.setMessageListener(received::set);
-        client.handleFrame("""
-                {"cmd":"aibot_msg_callback","headers":{"req_id":"image-callback"},"body":{
-                "msgid":"image-id","chattype":"single","from":{"userid":"user-id"},
-                "msgtype":"image","image":{"url":"https://example.test/image","aeskey":"key"}}}
-                """);
-        assertTrue(received.get() == null);
         client.handleFrame("""
                 {"cmd":"aibot_msg_callback","headers":{"req_id":"text-callback"},"body":{
                 "msgid":"text-id","chatid":"group-chat","chattype":"group",
@@ -168,6 +162,14 @@ class WeComMessageToolTest {
         assertEquals("text-id", received.get().msgId());
         assertEquals("text-callback", received.get().reqId());
         assertEquals("wecom:group:group-chat", received.get().conversationKey());
+        client.handleFrame("""
+                {"cmd":"aibot_msg_callback","headers":{"req_id":"image-callback"},"body":{
+                "msgid":"image-id","chattype":"single","from":{"userid":"user-id"},
+                "msgtype":"image","image":{"url":"https://example.test/image","aeskey":"key"}}}
+                """);
+        assertEquals("image-id", received.get().msgId());
+        assertEquals("[图片]", received.get().content());
+        assertTrue(received.get().isProcessableImage());
         client.stop();
     }
 
@@ -220,9 +222,12 @@ class WeComMessageToolTest {
             WeComMessageStore messageStore = mock(WeComMessageStore.class);
             when(messageStore.saveIfAbsent(any())).thenReturn(true);
             HarnessAgent agent = mock(HarnessAgent.class);
+            HarnessAgent visionAgent = mock(HarnessAgent.class);
+            WeComMediaService mediaService = mock(WeComMediaService.class);
             when(agent.call(any(Msg.class), any(RuntimeContext.class))).thenReturn(
                     Mono.just(Msg.builder().role(MsgRole.ASSISTANT).textContent("自动回复内容").build()));
-            WeComAutoReplyService service = new WeComAutoReplyService(client, messageStore, agent, true, 5);
+            WeComAutoReplyService service = new WeComAutoReplyService(client, messageStore, agent,
+                    visionAgent, mediaService, true, 5, "分析图片");
             service.start();
             try {
                 client.start();

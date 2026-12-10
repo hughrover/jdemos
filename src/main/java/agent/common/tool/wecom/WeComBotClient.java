@@ -375,7 +375,7 @@ public class WeComBotClient {
                 if ("aibot_msg_callback".equals(command)) {
                     WeComInboundMessage message = WeComInboundMessage.from(frame);
                     Consumer<WeComInboundMessage> listener = messageListener;
-                    if (message.isProcessableText() && listener != null) {
+                    if (message.isProcessable() && listener != null) {
                         listener.accept(message);
                     }
                 }

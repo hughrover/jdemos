@@ -1,11 +1,16 @@
 package agent.as.wecom;
 
 import agent.common.tool.wecom.WeComBotClient;
+import agent.common.tool.wecom.WeComImageData;
 import agent.common.tool.wecom.WeComInboundMessage;
+import agent.common.tool.wecom.WeComMediaService;
 import agent.common.tool.wecom.WeComMessageStore;
 import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.message.Base64Source;
+import io.agentscope.core.message.ImageBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
+import io.agentscope.core.message.TextBlock;
 import io.agentscope.harness.agent.HarnessAgent;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -32,6 +37,9 @@ public class WeComAutoReplyService {
     private final WeComBotClient client;
     private final WeComMessageStore messageStore;
     private final HarnessAgent agent;
+    private final HarnessAgent visionAgent;
+    private final WeComMediaService mediaService;
+    private final String imagePrompt;
     private final boolean enabled;
     private final Duration responseTimeout;
     private final ExecutorService executor;
@@ -41,11 +49,17 @@ public class WeComAutoReplyService {
             WeComBotClient client,
             WeComMessageStore messageStore,
             @Qualifier("xiaolanImAgent") HarnessAgent agent,
+            @Qualifier("xiaolanImVisionAgent") HarnessAgent visionAgent,
+            WeComMediaService mediaService,
             @Value("${wecom.bot.auto-reply-enabled:true}") boolean enabled,
-            @Value("${wecom.bot.reply-timeout-seconds:120}") long replyTimeoutSeconds) {
+            @Value("${wecom.bot.reply-timeout-seconds:120}") long replyTimeoutSeconds,
+            @Value("${wecom.bot.image-prompt:请描述这张图片的主要内容，并提取其中的关键文字或数据。}") String imagePrompt) {
         this.client = client;
         this.messageStore = messageStore;
         this.agent = agent;
+        this.visionAgent = visionAgent;
+        this.mediaService = mediaService;
+        this.imagePrompt = imagePrompt;
         this.enabled = enabled;
         this.responseTimeout = Duration.ofSeconds(replyTimeoutSeconds);
         AtomicInteger threadNumber = new AtomicInteger();
@@ -72,7 +86,7 @@ public class WeComAutoReplyService {
     }
 
     public void dispatch(WeComInboundMessage message) {
-        if (!enabled || message == null || !message.isProcessableText()) {
+        if (!enabled || message == null || !message.isProcessable()) {
             return;
         }
         try {
@@ -95,6 +109,14 @@ public class WeComAutoReplyService {
     }
 
     private void process(WeComInboundMessage message) {
+        if (message.isProcessableImage()) {
+            processImage(message);
+        } else {
+            processText(message);
+        }
+    }
+
+    private void processText(WeComInboundMessage message) {
         String prompt = buildPrompt(message);
         if (prompt.isBlank()) {
             respondSafely(message, "请告诉我需要处理什么问题。");
@@ -103,25 +125,57 @@ public class WeComAutoReplyService {
 
         String reply;
         try {
-            RuntimeContext context = RuntimeContext.builder()
-                    .sessionId(message.conversationKey())
-                    .userId(message.userId())
-                    .build();
             Msg request = Msg.builder()
                     .name(message.userId())
                     .role(MsgRole.USER)
                     .textContent(prompt)
                     .build();
-            Msg response = agent.call(request, context).block(responseTimeout);
-            reply = response == null ? null : response.getTextContent();
-            if (reply == null || reply.isBlank()) {
-                reply = FAILURE_REPLY;
-            }
+            Msg response = agent.call(request, runtimeContext(message)).block(responseTimeout);
+            reply = responseText(response);
         } catch (RuntimeException e) {
             log.error("WeCom agent call failed for message {}: {}", message.msgId(), e.getMessage());
             reply = FAILURE_REPLY;
         }
         respondSafely(message, reply);
+    }
+
+    private void processImage(WeComInboundMessage message) {
+        String reply;
+        try {
+            WeComImageData image = mediaService.downloadAndDecryptImage(message.rawBody());
+            String prompt = "group".equals(message.chatType())
+                    ? "[企微用户 " + message.userId() + "] " + imagePrompt : imagePrompt;
+            TextBlock text = TextBlock.builder().text(prompt).build();
+            ImageBlock imageBlock = ImageBlock.builder()
+                    .source(Base64Source.builder()
+                            .mediaType(image.mediaType())
+                            .data(image.base64Content())
+                            .build())
+                    .build();
+            Msg request = Msg.builder()
+                    .name(message.userId())
+                    .role(MsgRole.USER)
+                    .content(text, imageBlock)
+                    .build();
+            Msg response = visionAgent.call(request, runtimeContext(message)).block(responseTimeout);
+            reply = responseText(response);
+        } catch (RuntimeException e) {
+            log.error("WeCom vision call failed for message {}: {}", message.msgId(), e.getMessage());
+            reply = FAILURE_REPLY;
+        }
+        respondSafely(message, reply);
+    }
+
+    private RuntimeContext runtimeContext(WeComInboundMessage message) {
+        return RuntimeContext.builder()
+                .sessionId(message.conversationKey())
+                .userId(message.userId())
+                .build();
+    }
+
+    private String responseText(Msg response) {
+        String reply = response == null ? null : response.getTextContent();
+        return reply == null || reply.isBlank() ? FAILURE_REPLY : reply;
     }
 
     private String buildPrompt(WeComInboundMessage message) {

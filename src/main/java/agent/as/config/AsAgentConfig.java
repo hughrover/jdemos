@@ -26,6 +26,8 @@ import agent.common.tool.wecom.WeComChatListTool;
 import agent.common.tool.wecom.WeComImageSendTool;
 import agent.common.tool.wecom.WeComImageUploadTool;
 import agent.common.tool.wecom.WeComMessageTool;
+import io.agentscope.core.model.Model;
+import io.agentscope.core.model.ModelRegistry;
 import io.agentscope.core.tool.Toolkit;
 import io.agentscope.harness.agent.HarnessAgent;
 import io.agentscope.spring.boot.agui.common.AguiAgentRegistryCustomizer;
@@ -64,9 +66,16 @@ public class AsAgentConfig {
 			直接给出最终回答，不要展示中间步骤，不要执行与当前问题无关的操作。
 			""";
 
+	private static final String IM_VISION_INSTRUCTION = """
+			你叫小蓝，是企业微信中的图片理解助手。
+			你可以直接查看用户发送的图片，描述其中的文字、物体、场景和关键数据，并回答相关问题。
+			无法辨认的内容要明确说明，不要猜测图片中的身份、证件号码或其他敏感信息。
+			直接给出简洁、准确的最终回答，不要声称无法查看图片。
+			""";
+
 	@Bean
 	public HarnessAgent xiaolanHarnessAgent(
-			@Value("${agent.as.model:glm-5.1}") String model,
+			@Value("${agent.as.model:deepseek-v4-flash-0731}") String model,
 			UserInfoTool userInfoTool,
 			TencentWebSearchTool tencentWebSearchTool,
 			WeComMessageTool weComMessageTool,
@@ -100,8 +109,12 @@ public class AsAgentConfig {
 
 	@Bean
 	public HarnessAgent xiaolanImAgent(
-			@Value("${agent.as.model:glm-5.1}") String model,
+			@Value("${agent.as.model:deepseek-v4-flash-0731}") String model,
 			TencentWebSearchTool tencentWebSearchTool) {
+		return buildXiaolanImAgent(ModelRegistry.resolve("dashscope:" + model), tencentWebSearchTool);
+	}
+
+	HarnessAgent buildXiaolanImAgent(Model model, TencentWebSearchTool tencentWebSearchTool) {
 		Toolkit toolkit = new Toolkit();
 		toolkit.registerTool(new WebSearchTools(tencentWebSearchTool));
 
@@ -110,10 +123,39 @@ public class AsAgentConfig {
 				.name("小蓝企微")
 				.agentId("xiaolan-im")
 				.sysPrompt(IM_INSTRUCTION)
-				.model("dashscope:" + model)
+				.model(model)
 				.toolkit(toolkit)
 				.maxIters(10)
 				.workspace(Paths.get(projectDir, ".agentscope", "workspace"))
+				.projectGlobalSkillsDir(Paths.get(projectDir, "skills-im"))
+				.enableSkills("branch-icebreaker", "regional-market-briefing", "topic-box")
+				.disableDefaultWorkspaceSkills()
+				.disableFilesystemTools()
+				.disableShellTool()
+				.disableDynamicSkills()
+				.disableDynamicSubagents()
+				.disableSubagents()
+				.disableMemoryTools()
+				.build();
+	}
+
+	@Bean
+	public HarnessAgent xiaolanImVisionAgent(
+			@Value("${agent.as.im-vision-model:qwen-vl-plus}") String model) {
+		return buildXiaolanImVisionAgent(ModelRegistry.resolve("dashscope:" + model));
+	}
+
+	HarnessAgent buildXiaolanImVisionAgent(Model model) {
+		String projectDir = System.getProperty("user.dir");
+		return HarnessAgent.builder()
+				.name("小蓝企微")
+				.agentId("xiaolan-im-vision")
+				.sysPrompt(IM_VISION_INSTRUCTION)
+				.model(model)
+				.toolkit(new Toolkit())
+				.maxIters(3)
+				.workspace(Paths.get(projectDir, ".agentscope", "workspace"))
+				.disableDefaultWorkspaceSkills()
 				.disableFilesystemTools()
 				.disableShellTool()
 				.disableDynamicSkills()

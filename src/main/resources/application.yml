@@ -4,7 +4,7 @@ spring:
       api-key: ${DASHSCOPE_API_KEY}
       chat:
         options:
-          model: glm-5.1
+          model: deepseek-v4-flash-0731
           temperature: 0.7
           top-p: 0.9
 
@@ -26,6 +26,7 @@ wecom:
     auto-reply-enabled: ${WECOM_AUTO_REPLY_ENABLED:true}
     reply-timeout-seconds: ${WECOM_REPLY_TIMEOUT_SECONDS:120}
     store-path: ${WECOM_STORE_PATH:data/wecom_channel.db}
+    image-prompt: ${WECOM_IMAGE_PROMPT:请描述这张图片的主要内容，并提取其中的关键文字或数据。}
 
 server:
   port: 8080
@@ -51,4 +52,6 @@ agentscope:
 agent:
   as:
     # DashScope 模型名，ModelRegistry 自动读取 DASHSCOPE_API_KEY
-    model: ${AS_MODEL:glm-5.1}
+    model: ${AS_MODEL:deepseek-v4-flash-0731}
+    # IM 图片理解使用的 Qwen 多模态模型
+    im-vision-model: ${WECOM_IM_VISION_MODEL:qwen3-vl-plus}

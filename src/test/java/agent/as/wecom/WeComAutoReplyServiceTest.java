@@ -1,10 +1,14 @@
 package agent.as.wecom;
 
 import agent.common.tool.wecom.WeComBotClient;
+import agent.common.tool.wecom.WeComImageData;
 import agent.common.tool.wecom.WeComInboundMessage;
+import agent.common.tool.wecom.WeComMediaService;
 import agent.common.tool.wecom.WeComMessageStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.message.Base64Source;
+import io.agentscope.core.message.ImageBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.harness.agent.HarnessAgent;
@@ -30,6 +34,8 @@ class WeComAutoReplyServiceTest {
     private WeComBotClient client;
     private WeComMessageStore messageStore;
     private HarnessAgent agent;
+    private HarnessAgent visionAgent;
+    private WeComMediaService mediaService;
     private WeComAutoReplyService service;
 
     @BeforeEach
@@ -37,10 +43,15 @@ class WeComAutoReplyServiceTest {
         client = mock(WeComBotClient.class);
         messageStore = mock(WeComMessageStore.class);
         agent = mock(HarnessAgent.class);
+        visionAgent = mock(HarnessAgent.class);
+        mediaService = mock(WeComMediaService.class);
         when(messageStore.saveIfAbsent(any())).thenReturn(true);
         when(agent.call(any(Msg.class), any(RuntimeContext.class))).thenReturn(
                 Mono.just(Msg.builder().role(MsgRole.ASSISTANT).textContent("智能体回答").build()));
-        service = new WeComAutoReplyService(client, messageStore, agent, true, 5);
+        when(visionAgent.call(any(Msg.class), any(RuntimeContext.class))).thenReturn(
+                Mono.just(Msg.builder().role(MsgRole.ASSISTANT).textContent("图片分析回答").build()));
+        service = new WeComAutoReplyService(client, messageStore, agent, visionAgent, mediaService,
+                true, 5, "分析这张图片");
         service.start();
     }
 
@@ -84,6 +95,31 @@ class WeComAutoReplyServiceTest {
 
         verify(client, timeout(2_000)).respondMarkdown("req-msg-1", "智能体回答");
         verify(agent, times(1)).call(any(Msg.class), any(RuntimeContext.class));
+    }
+
+    @Test
+    void downloadsDecryptsAndSendsImageToVisionAgent() {
+        when(mediaService.downloadAndDecryptImage(any())).thenReturn(
+                new WeComImageData(new byte[]{1, 2, 3}, "image/png"));
+        var rawBody = objectMapper.createObjectNode();
+        rawBody.putObject("image").put("url", "https://example.test/image").put("aeskey", "key");
+        WeComInboundMessage message = new WeComInboundMessage(
+                "image-msg", "req-image", "single-user", "single", "single-user", "image", "[图片]",
+                rawBody, Instant.now());
+
+        service.dispatch(message);
+
+        verify(client, timeout(2_000)).respondMarkdown("req-image", "图片分析回答");
+        ArgumentCaptor<Msg> requestCaptor = ArgumentCaptor.forClass(Msg.class);
+        verify(visionAgent).call(requestCaptor.capture(), any(RuntimeContext.class));
+        Msg request = requestCaptor.getValue();
+        assertEquals("分析这张图片", request.getTextContent());
+        assertEquals(1, request.getContentBlocks(ImageBlock.class).size());
+        Base64Source source = (Base64Source) request.getContentBlocks(ImageBlock.class)
+                .get(0).getSource();
+        assertEquals("image/png", source.getMediaType());
+        assertEquals("AQID", source.getData());
+        verify(agent, times(0)).call(any(Msg.class), any(RuntimeContext.class));
     }
 
     @Test
