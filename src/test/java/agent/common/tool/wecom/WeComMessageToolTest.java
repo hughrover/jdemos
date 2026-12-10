@@ -1,13 +1,19 @@
 package agent.common.tool.wecom;
 
+import agent.as.wecom.WeComAutoReplyService;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
+import io.agentscope.harness.agent.HarnessAgent;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import reactor.core.publisher.Mono;
 
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -32,6 +38,9 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class WeComMessageToolTest {
 
@@ -140,6 +149,29 @@ class WeComMessageToolTest {
     }
 
     @Test
+    void dispatchesOnlyProcessableTextCallbacks() {
+        WeComBotClient client = newClient(false, "ws://127.0.0.1:1");
+        AtomicReference<WeComInboundMessage> received = new AtomicReference<>();
+        client.setMessageListener(received::set);
+        client.handleFrame("""
+                {"cmd":"aibot_msg_callback","headers":{"req_id":"image-callback"},"body":{
+                "msgid":"image-id","chattype":"single","from":{"userid":"user-id"},
+                "msgtype":"image","image":{"url":"https://example.test/image","aeskey":"key"}}}
+                """);
+        assertTrue(received.get() == null);
+        client.handleFrame("""
+                {"cmd":"aibot_msg_callback","headers":{"req_id":"text-callback"},"body":{
+                "msgid":"text-id","chatid":"group-chat","chattype":"group",
+                "from":{"userid":"user-id"},"msgtype":"text","text":{"content":"hello"}}}
+                """);
+
+        assertEquals("text-id", received.get().msgId());
+        assertEquals("text-callback", received.get().reqId());
+        assertEquals("wecom:group:group-chat", received.get().conversationKey());
+        client.stop();
+    }
+
+    @Test
     void subscribesAndSendsMarkdownThroughRealWebSocket() throws Exception {
         try (FakeWeComServer server = new FakeWeComServer(objectMapper)) {
             WeComBotClient client = newClient(true, server.endpoint());
@@ -163,11 +195,48 @@ class WeComMessageToolTest {
                         sendRequest.path("body").path("markdown").path("content").asText());
                 assertNotNull(sendRequest.path("headers").path("req_id").asText());
 
+                client.respondMarkdown("group-callback", "被动回复");
+                assertTrue(server.awaitRespondRequest());
+                JsonNode respondRequest = server.respondRequest.get();
+                assertEquals("aibot_respond_msg", respondRequest.path("cmd").asText());
+                assertEquals("group-callback", respondRequest.path("headers").path("req_id").asText());
+                assertEquals("被动回复",
+                        respondRequest.path("body").path("markdown").path("content").asText());
+
                 String chats = chatListTool.apply(new WeComChatListTool.ListRequest());
                 assertTrue(chats.contains("chatId=group-chat-id | chatType=group"));
                 assertTrue(chats.contains("chatId=single-user-id | chatType=single"));
                 assertTrue(server.failure.get() == null, String.valueOf(server.failure.get()));
             } finally {
+                client.stop();
+            }
+        }
+    }
+
+    @Test
+    void automaticallyRepliesToIncomingTextThroughRealWebSocket() throws Exception {
+        try (FakeWeComServer server = new FakeWeComServer(objectMapper)) {
+            WeComBotClient client = newClient(true, server.endpoint());
+            WeComMessageStore messageStore = mock(WeComMessageStore.class);
+            when(messageStore.saveIfAbsent(any())).thenReturn(true);
+            HarnessAgent agent = mock(HarnessAgent.class);
+            when(agent.call(any(Msg.class), any(RuntimeContext.class))).thenReturn(
+                    Mono.just(Msg.builder().role(MsgRole.ASSISTANT).textContent("自动回复内容").build()));
+            WeComAutoReplyService service = new WeComAutoReplyService(client, messageStore, agent, true, 5);
+            service.start();
+            try {
+                client.start();
+
+                assertTrue(server.awaitRespondRequest());
+                JsonNode response = server.respondRequest.get();
+                assertEquals("aibot_respond_msg", response.path("cmd").asText());
+                assertEquals("group-callback", response.path("headers").path("req_id").asText());
+                assertEquals("markdown", response.path("body").path("msgtype").asText());
+                assertEquals("自动回复内容",
+                        response.path("body").path("markdown").path("content").asText());
+                assertTrue(server.failure.get() == null, String.valueOf(server.failure.get()));
+            } finally {
+                service.stop();
                 client.stop();
             }
         }
@@ -244,8 +313,10 @@ class WeComMessageToolTest {
         private final ServerSocket serverSocket;
         private final Thread thread;
         private final CountDownLatch sendLatch = new CountDownLatch(1);
+        private final CountDownLatch respondLatch = new CountDownLatch(1);
         private final AtomicReference<JsonNode> subscribeRequest = new AtomicReference<>();
         private final AtomicReference<JsonNode> sendRequest = new AtomicReference<>();
+        private final AtomicReference<JsonNode> respondRequest = new AtomicReference<>();
         private final AtomicReference<JsonNode> uploadInitRequest = new AtomicReference<>();
         private final AtomicReference<JsonNode> uploadFinishRequest = new AtomicReference<>();
         private final List<JsonNode> uploadChunkRequests = new CopyOnWriteArrayList<>();
@@ -265,6 +336,10 @@ class WeComMessageToolTest {
 
         private boolean awaitSendRequest() throws InterruptedException {
             return sendLatch.await(3, TimeUnit.SECONDS);
+        }
+
+        private boolean awaitRespondRequest() throws InterruptedException {
+            return respondLatch.await(3, TimeUnit.SECONDS);
         }
 
         private void run() {
@@ -290,7 +365,7 @@ class WeComMessageToolTest {
                         writeResponse(output, request, 0, "ok");
                         writeFrame(output, 1, objectMapper.writeValueAsBytes(objectMapper.readTree("""
                                 {"cmd":"aibot_msg_callback","headers":{"req_id":"group-callback"},"body":{
-                                "chatid":"group-chat-id","chattype":"group","from":{"userid":"user-id"},
+                                "msgid":"group-message-id","chatid":"group-chat-id","chattype":"group","from":{"userid":"user-id"},
                                 "msgtype":"text","text":{"content":"hello"}}}
                                 """)));
                         writeFrame(output, 1, objectMapper.writeValueAsBytes(objectMapper.readTree("""
@@ -313,6 +388,10 @@ class WeComMessageToolTest {
                         responseBody.put("media_id", "image-media-id");
                         responseBody.put("created_at", 1_700_000_000L);
                         writeResponse(output, request, 0, "ok", responseBody);
+                    } else if ("aibot_respond_msg".equals(command)) {
+                        respondRequest.set(request);
+                        writeResponse(output, request, 0, "ok");
+                        respondLatch.countDown();
                     } else if ("aibot_send_msg".equals(command)) {
                         sendRequest.set(request);
                         writeResponse(output, request, 0, "ok");

@@ -23,6 +23,9 @@ wecom:
     endpoint: ${WECOM_BOT_ENDPOINT:wss://openws.work.weixin.qq.com}
     connect-timeout: 5000
     response-timeout: 10000
+    auto-reply-enabled: ${WECOM_AUTO_REPLY_ENABLED:true}
+    reply-timeout-seconds: ${WECOM_REPLY_TIMEOUT_SECONDS:120}
+    store-path: ${WECOM_STORE_PATH:data/wecom_channel.db}
 
 server:
   port: 8080

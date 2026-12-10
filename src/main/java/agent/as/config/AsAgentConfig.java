@@ -57,6 +57,13 @@ public class AsAgentConfig {
 			- 只在最后一次性呈现整合后的最终报告，不要重复展示中间过程的数据
 			""";
 
+	private static final String IM_INSTRUCTION = """
+			你叫小蓝，是通过企业微信与用户对话的智能助理。
+			用户消息由企微 Channel 直接传入，你可以读取并回答，不要说无法接收或查看消息。
+			群聊消息可能带有 [企微用户 userid] 前缀，用于区分提问人，不要在回答中重复该前缀。
+			直接给出最终回答，不要展示中间步骤，不要执行与当前问题无关的操作。
+			""";
+
 	@Bean
 	public HarnessAgent xiaolanHarnessAgent(
 			@Value("${agent.as.model:glm-5.1}") String model,
@@ -88,6 +95,31 @@ public class AsAgentConfig {
 				.workspace(Paths.get(projectDir, ".agentscope", "workspace"))
 				// 与 SAA 版共用项目根目录下的 skills/（SKILL.md 为框架无关的纯 Markdown）
 				.projectGlobalSkillsDir(Paths.get(projectDir, "skills"))
+				.build();
+	}
+
+	@Bean
+	public HarnessAgent xiaolanImAgent(
+			@Value("${agent.as.model:glm-5.1}") String model,
+			TencentWebSearchTool tencentWebSearchTool) {
+		Toolkit toolkit = new Toolkit();
+		toolkit.registerTool(new WebSearchTools(tencentWebSearchTool));
+
+		String projectDir = System.getProperty("user.dir");
+		return HarnessAgent.builder()
+				.name("小蓝企微")
+				.agentId("xiaolan-im")
+				.sysPrompt(IM_INSTRUCTION)
+				.model("dashscope:" + model)
+				.toolkit(toolkit)
+				.maxIters(10)
+				.workspace(Paths.get(projectDir, ".agentscope", "workspace"))
+				.disableFilesystemTools()
+				.disableShellTool()
+				.disableDynamicSkills()
+				.disableDynamicSubagents()
+				.disableSubagents()
+				.disableMemoryTools()
 				.build();
 	}
 

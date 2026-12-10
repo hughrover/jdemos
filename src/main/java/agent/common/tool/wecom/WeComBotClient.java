@@ -38,6 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 @Component
 public class WeComBotClient {
@@ -64,6 +65,7 @@ public class WeComBotClient {
     private final Map<String, WeComChat> chats = new ConcurrentHashMap<>();
 
     private volatile WebSocket webSocket;
+    private volatile Consumer<WeComInboundMessage> messageListener;
     private volatile CompletableFuture<Void> connectionFuture;
     private volatile boolean subscribed;
     private volatile boolean stopped;
@@ -131,6 +133,24 @@ public class WeComBotClient {
         body.put("msgtype", "markdown");
         body.putObject("markdown").put("content", content);
         return executeCommand("aibot_send_msg", body, "企微消息发送失败").reqId();
+    }
+
+    public void setMessageListener(Consumer<WeComInboundMessage> messageListener) {
+        this.messageListener = messageListener;
+    }
+
+    public String respondMarkdown(String reqId, String content) {
+        validateEnabled();
+        if (reqId == null || reqId.isBlank()) {
+            throw new IllegalArgumentException("回复消息的 reqId 不能为空");
+        }
+        if (content.getBytes(StandardCharsets.UTF_8).length > MAX_MARKDOWN_BYTES) {
+            throw new IllegalArgumentException("Markdown 消息不能超过 20480 个 UTF-8 字节");
+        }
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("msgtype", "markdown");
+        body.putObject("markdown").put("content", content);
+        return executeCommand("aibot_respond_msg", body, reqId, "企微消息回复失败").reqId();
     }
 
     public String sendImage(String chatId, String chatType, String mediaId) {
@@ -206,8 +226,12 @@ public class WeComBotClient {
     }
 
     private WeComResponse executeCommand(String command, JsonNode body, String errorPrefix) {
+        return executeCommand(command, body, null, errorPrefix);
+    }
+
+    private WeComResponse executeCommand(String command, JsonNode body, String requestId, String errorPrefix) {
         try {
-            return connect().thenCompose(ignored -> sendCommand(command, body)).join();
+            return connect().thenCompose(ignored -> sendCommand(command, body, requestId)).join();
         } catch (CompletionException e) {
             Throwable cause = rootCause(e);
             String detail = cause instanceof java.util.concurrent.TimeoutException
@@ -290,23 +314,28 @@ public class WeComBotClient {
     }
 
     private CompletableFuture<WeComResponse> sendCommand(String command, JsonNode body) {
+        return sendCommand(command, body, null);
+    }
+
+    private CompletableFuture<WeComResponse> sendCommand(String command, JsonNode body, String requestId) {
         WebSocket socket = webSocket;
         if (socket == null || socket.isOutputClosed()) {
             return CompletableFuture.failedFuture(new IllegalStateException("企微 WebSocket 尚未连接"));
         }
 
-        String requestId = UUID.randomUUID().toString().replace("-", "");
+        String effectiveRequestId = requestId == null || requestId.isBlank()
+                ? UUID.randomUUID().toString().replace("-", "") : requestId;
         ObjectNode frame = objectMapper.createObjectNode();
         frame.put("cmd", command);
-        frame.putObject("headers").put("req_id", requestId);
+        frame.putObject("headers").put("req_id", effectiveRequestId);
         if (body != null) {
             frame.set("body", body);
         }
 
         CompletableFuture<WeComResponse> responseFuture = new CompletableFuture<>();
-        pendingRequests.put(requestId, responseFuture);
+        pendingRequests.put(effectiveRequestId, responseFuture);
         responseFuture.orTimeout(responseTimeoutMillis, TimeUnit.MILLISECONDS);
-        responseFuture.whenComplete((ignored, error) -> pendingRequests.remove(requestId));
+        responseFuture.whenComplete((ignored, error) -> pendingRequests.remove(effectiveRequestId));
 
         try {
             socket.sendText(frame.toString(), true).whenComplete((result, error) -> {
@@ -343,6 +372,13 @@ public class WeComBotClient {
             if ("aibot_msg_callback".equals(command) || "aibot_event_callback".equals(command)) {
                 log.info("Received WeCom callback (plaintext): {}", frame.toPrettyString());
                 registerChat(frame.path("body"));
+                if ("aibot_msg_callback".equals(command)) {
+                    WeComInboundMessage message = WeComInboundMessage.from(frame);
+                    Consumer<WeComInboundMessage> listener = messageListener;
+                    if (message.isProcessableText() && listener != null) {
+                        listener.accept(message);
+                    }
+                }
                 if ("aibot_event_callback".equals(command)
                         && "disconnected_event".equals(frame.path("body").path("event")
                         .path("eventtype").asText())) {
