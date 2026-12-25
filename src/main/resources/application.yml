@@ -27,6 +27,17 @@ wecom:
     reply-timeout-seconds: ${WECOM_REPLY_TIMEOUT_SECONDS:120}
     store-path: ${WECOM_STORE_PATH:data/wecom_channel.db}
     image-prompt: ${WECOM_IMAGE_PROMPT:请描述这张图片的主要内容，并提取其中的关键文字或数据。}
+  mcp:
+    message-url: ${WECOM_MCP_MESSAGE_URL:https://qyapi.weixin.qq.com/mcp/v2/bot/msg?apikey=}
+    message-api-key: ${WECOM_MCP_MESSAGE_API_KEY:}
+    schedule-url: ${WECOM_MCP_SCHEDULE_URL:https://qyapi.weixin.qq.com/mcp/v2/bot/schedule?apikey=}
+    schedule-api-key: ${WECOM_MCP_SCHEDULE_API_KEY:}
+    todo-url: ${WECOM_MCP_TODO_URL:https://qyapi.weixin.qq.com/mcp/v2/bot/todo?apikey=}
+    todo-api-key: ${WECOM_MCP_TODO_API_KEY:}
+    meeting-url: ${WECOM_MCP_MEETING_URL:https://qyapi.weixin.qq.com/mcp/v2/bot/meeting?apikey=}
+    meeting-api-key: ${WECOM_MCP_MEETING_API_KEY:}
+    timeout-ms: ${WECOM_MCP_TIMEOUT_MS:30000}
+    initialization-timeout-ms: ${WECOM_MCP_INITIALIZATION_TIMEOUT_MS:15000}
 
 server:
   port: 8080

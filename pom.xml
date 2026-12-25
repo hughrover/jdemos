@@ -39,6 +39,7 @@
 
         <graalvm.polyglot.version>24.2.1</graalvm.polyglot.version>
         <agentscope.version>2.0.2</agentscope.version>
+        <mcp.version>0.17.0</mcp.version>
     </properties>
 
     <dependencyManagement>
@@ -91,6 +92,11 @@
         </dependency>
 
         <!-- AgentScope Java 2.x: HarnessAgent + DashScope 模型 + AG-UI Web 端点 -->
+        <dependency>
+            <groupId>io.modelcontextprotocol.sdk</groupId>
+            <artifactId>mcp</artifactId>
+            <version>${mcp.version}</version>
+        </dependency>
         <dependency>
             <groupId>io.agentscope</groupId>
             <artifactId>agentscope-harness</artifactId>

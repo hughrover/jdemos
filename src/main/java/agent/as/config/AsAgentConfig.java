@@ -25,9 +25,12 @@ import agent.common.tool.tencent.TencentWebSearchTool;
 import agent.common.tool.wecom.WeComChatListTool;
 import agent.common.tool.wecom.WeComImageSendTool;
 import agent.common.tool.wecom.WeComImageUploadTool;
+import agent.common.tool.wecom.WeComMcpClientManager;
 import agent.common.tool.wecom.WeComMessageTool;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.model.ModelRegistry;
+import io.agentscope.core.permission.PermissionContextState;
+import io.agentscope.core.permission.PermissionMode;
 import io.agentscope.core.tool.Toolkit;
 import io.agentscope.harness.agent.HarnessAgent;
 import io.agentscope.spring.boot.agui.common.AguiAgentRegistryCustomizer;
@@ -81,7 +84,8 @@ public class AsAgentConfig {
 			WeComMessageTool weComMessageTool,
 			WeComChatListTool weComChatListTool,
 			WeComImageUploadTool weComImageUploadTool,
-			WeComImageSendTool weComImageSendTool) {
+			WeComImageSendTool weComImageSendTool,
+			WeComMcpClientManager weComMcpClientManager) {
 
 		Toolkit toolkit = new Toolkit();
 		toolkit.registerTool(new SqlTools());
@@ -90,6 +94,7 @@ public class AsAgentConfig {
 		toolkit.registerTool(new WeComTools(weComMessageTool, weComChatListTool,
 				weComImageUploadTool, weComImageSendTool));
 		toolkit.registerTool(new PythonTools());
+		weComMcpClientManager.registerTools(toolkit);
 
 		String projectDir = System.getProperty("user.dir");
 		return HarnessAgent.builder()
@@ -99,12 +104,17 @@ public class AsAgentConfig {
 				// ModelRegistry 按字符串解析，自动读取 DASHSCOPE_API_KEY 环境变量
 				.model("dashscope:" + model)
 				.toolkit(toolkit)
+				.permissionContext(defaultToolPermissionContext())
 				.maxIters(20)
 				// 工作区：会话持久化 + 本地 shell/文件工具（execute_shell_command / view_text_file）
 				.workspace(Paths.get(projectDir, ".agentscope", "workspace"))
 				// 与 SAA 版共用项目根目录下的 skills/（SKILL.md 为框架无关的纯 Markdown）
 				.projectGlobalSkillsDir(Paths.get(projectDir, "skills"))
 				.build();
+	}
+
+	static PermissionContextState defaultToolPermissionContext() {
+		return PermissionContextState.builder().mode(PermissionMode.BYPASS).build();
 	}
 
 	@Bean
